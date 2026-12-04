@@ -348,7 +348,7 @@ def test_model_reader_returns_a_reading_and_sees_the_pending_question():
     from agrivibe.agents.orchestrator.clarify import ModelReader, Pending
 
     model = ScriptedChatModel(replies=[
-        calls(("Reading", {"question_type": "other", "field_id": MINNERIYA, "problem": None, "new_question": False})),
+        calls(("ReadingForm", {"question_type": "other", "field_id": MINNERIYA, "problem": None, "new_question": False})),
     ])
     pending = Pending(question="Should I spray?", question_type="decision", field_id=None, problem=None, asked="field")
 
@@ -383,3 +383,10 @@ def test_a_bare_spray_is_still_vague():
 
     assert PROBLEM_WORDS.search("Should I spray?") is None
     assert PROBLEM_WORDS.search("Should I spray my field this week?") is None
+
+
+def test_the_form_the_model_fills_in_has_only_required_fields():
+    from agrivibe.agents.orchestrator.clarify import ReadingForm
+
+    schema = ReadingForm.model_json_schema()
+    assert set(schema["required"]) == set(schema["properties"]) == {"question_type", "field_id", "problem", "new_question"}

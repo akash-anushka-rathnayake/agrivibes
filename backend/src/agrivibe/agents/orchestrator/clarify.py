@@ -110,6 +110,19 @@ class Reading(BaseModel):
     )
 
 
+class ReadingForm(BaseModel):
+    """The form the model fills in: Reading's fields, every one required (nullable where it may be empty).
+
+    Like the baseline's Verdict and CitedAnswer, every field is required, so the schema is valid for OpenAI's
+    strict structured output. Reading keeps defaults, which makes it easy to build in tests.
+    """
+
+    question_type: QuestionType = Field(description=Reading.model_fields["question_type"].description)
+    field_id: str | None = Field(description=Reading.model_fields["field_id"].description)
+    problem: str | None = Field(description=Reading.model_fields["problem"].description)
+    new_question: bool = Field(description=Reading.model_fields["new_question"].description)
+
+
 class Pending(TypedDict):
     """A question the farmer has not finished: kept in the thread's state between turns."""
 
@@ -298,7 +311,7 @@ class ModelReader:
     """Reads a farmer's message with the chat model's structured output."""
 
     def __init__(self, model: BaseChatModel):
-        self.model = model.with_structured_output(Reading)
+        self.model = model.with_structured_output(ReadingForm)
 
     async def __call__(self, message: str, fields: list[KnownField], pending: Pending | None) -> Reading:
         listed = "\n".join(f"- {f.id}: {f.name}" for f in fields) or "- (no list available)"
@@ -314,6 +327,5 @@ class ModelReader:
             {"role": "system", "content": READER_PROMPT.format(fields=listed, context=context)},
             {"role": "user", "content": message},
         ])
-        if isinstance(result, Reading):
-            return result
-        return Reading.model_validate(result)
+        form = result if isinstance(result, ReadingForm) else ReadingForm.model_validate(result)
+        return Reading(**form.model_dump())
