@@ -576,3 +576,38 @@ For the multi-agent chat, call `POST /chat` instead:
 - `tools_called` render as live chips: one per specialist the orchestrator asked.
 - `findings` render as the evidence panel, one card per specialist: the `summary` as text,
   and `data` for the numbers and badges (rain in mm, NDVI change, data quality).
+
+## Extension sprint
+
+Two extension cases, each on its own branch and pull request. The design note is docs/extension.md at the
+repository root.
+
+### Ask First (case 5)
+
+`src/agrivibe/agents/orchestrator/clarify.py`.
+- `NEEDS` says what each question type needs: a decision needs a field and a problem, a field-state question needs
+  a field, and a knowledge question needs nothing.
+- `AskFirst` is orchestrator middleware that runs before any model call. It reads the message with `ModelReader`
+  (one structured-output call) and resolves the field against FieldSat's registered fields with `match_field`.
+- If a detail is missing, it ends the turn with one fixed, short question and `status: "needs_clarification"`. It
+  keeps the unfinished question in the thread's state (`pending`), so the reply on the same `thread_id` continues
+  it.
+- It asks at most two questions in a row, and never asks for the field when the farmer's field is saved.
+- Tests: `tests/test_ask_first.py`.
+
+### Slow and Broken Tools (case 2)
+
+`src/agrivibe/core/resilience.py`.
+- `run_with_timeout` stops each specialist after `SPECIALIST_TIMEOUT_S`.
+- `ToolResultCache` reuses a successful weather or satellite reading for `TOOL_CACHE_TTL_S`. It is keyed by the
+  tool and its inputs, never stores a failure, and serves concurrent identical calls with one FieldSat call.
+- `ToolRetry` tries once more after a temporary error.
+- Each finding has a status (`ok`, `failed`, `timed_out`). `/chat` returns `missing`, and the answer always says
+  which information is missing.
+- Tests: `tests/test_slow_and_broken.py`.
+
+### Evals
+
+`evals/harness.py` supports multi-turn items, a saved field, per-item settings and checks on `status`, `missing`
+and guardrail events. The golden set gains 10 Ask First and 8 Slow and Broken Tools items. Harness tests:
+`tests/test_golden.py`.
