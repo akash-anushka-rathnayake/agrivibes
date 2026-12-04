@@ -1,0 +1,12 @@
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy frontend:7860 {
+		# A decision question can take two minutes: never cut a request off before 180 s.
+		transport http {
+			dial_timeout 10s
+			response_header_timeout 180s
+			read_timeout 180s
+			write_timeout 180s
+		}
+	}
+}

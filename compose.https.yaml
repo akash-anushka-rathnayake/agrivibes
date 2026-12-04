@@ -1,0 +1,30 @@
+# Optional (stretch): HTTPS on your own domain, with Caddy in front of the frontend.
+# Caddy gets a Let's Encrypt certificate for DOMAIN by itself; open ports 80 and 443 in the security group.
+#
+#   docker compose -f compose.yaml -f compose.https.yaml up -d --build
+#
+# The frontend's own port is then no longer published: only Caddy is public.
+
+services:
+  frontend:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2.10-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
