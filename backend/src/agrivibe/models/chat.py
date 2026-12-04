@@ -60,6 +60,14 @@ class ChatResponse(BaseModel):
     findings: dict[str, Finding] = Field(
         description="What each specialist reported for this message, by name: weather, farm_context, knowledge."
     )
+    missing: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Specialists that failed or timed out on this message (weather, farm_context, knowledge, advisory), "
+            "in the order it happened. Empty when every specialist that was called worked. The answer says what "
+            "information is missing."
+        ),
+    )
     trace_id: str | None = Field(
         default=None, description="The Langfuse trace of this turn. Send it to POST /feedback. None without tracing."
     )

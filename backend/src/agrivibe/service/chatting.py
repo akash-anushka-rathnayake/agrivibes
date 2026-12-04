@@ -1,9 +1,11 @@
+import re
 from uuid import uuid4
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, BaseMessage
 
 from agrivibe.agents.orchestrator.memory import FarmerContext
+from agrivibe.agents.orchestrator.tools import PROVIDES
 from agrivibe.core.guardrails import start_recording
 from agrivibe.core.tracing import Observability, run_config
 from agrivibe.models.chat import ChatResponse
@@ -21,6 +23,46 @@ def tools_called(messages: list[BaseMessage]) -> list[str]:
         the specialist's run.
     """
     return [call["name"] for message in messages if isinstance(message, AIMessage) for call in message.tool_calls]
+
+
+UNAVAILABLE = {"specialist_timeout", "specialist_failed"}
+
+
+def missing_specialists(events: list[tuple[str, str]]) -> list[str]:
+    """The specialists that failed or timed out this turn, once each, in the order it happened (case 2)."""
+    names = [detail.split(":", 1)[0] for name, detail in events if name in UNAVAILABLE]
+    return list(dict.fromkeys(names))
+
+
+# Words that show an answer already names a specialist's information, and says it is missing.
+TOPIC = {
+    "weather": re.compile(r"weather|rain|forecast", re.IGNORECASE),
+    "farm_context": re.compile(r"satellite|ndvi|field health|greenness|imagery", re.IGNORECASE),
+    "knowledge": re.compile(r"document|guid(?:e|ance)|cultivation|knowledge|record|circular|polic|subsid", re.IGNORECASE),
+    "advisory": re.compile(r"recommendation|advis", re.IGNORECASE),
+}
+GONE = re.compile(
+    r"unavailable|missing|not available|could not|couldn't|did not (?:answer|arrive|respond)|no data|"
+    r"timed out|failed|not (?:get|reach)",
+    re.IGNORECASE,
+)
+
+
+def already_said(answer: str, name: str) -> bool:
+    """True when the answer names this specialist's information and says it is missing, in one sentence."""
+    topic = TOPIC.get(name)
+    return topic is not None and any(
+        topic.search(sentence) and GONE.search(sentence) for sentence in re.split(r"(?<=[.!?])\s+|\n", answer)
+    )
+
+
+def missing_note(missing: list[str], findings: dict) -> str:
+    """One sentence that names the missing information, so every answer says it whatever the model wrote."""
+    parts = []
+    for name in missing:
+        timed_out = (findings.get(name) or {}).get("status") == "timed_out"
+        parts.append(f"{PROVIDES.get(name, name)} {'did not answer in time' if timed_out else 'was unavailable'}")
+    return "Missing information: " + "; ".join(parts) + "."
 
 
 class ChatService:
@@ -74,6 +116,11 @@ class ChatService:
             self.observability.record_events(trace_id, events)
         answer = result["messages"][-1].text
         status = "needs_clarification" if result.get("status") == "needs_clarification" else "answered"
+        findings = result.get("findings") or {}
+        missing = missing_specialists(events)
+        unsaid = [name for name in missing if not already_said(answer, name)]
+        if unsaid and status == "answered":  # the farmer is always told, even if the model forgot to say it
+            answer = f"{answer}\n\n{missing_note(unsaid, findings)}"
         return ChatResponse(
             message=message,
             user_id=user_id,
@@ -83,7 +130,8 @@ class ChatService:
             question=answer if status == "needs_clarification" else None,
             tools_called=tools_called(current_turn(result["messages"])),
             requirements=result.get("requirements"),
-            findings=result.get("findings") or {},
+            findings=findings,
+            missing=missing,
             trace_id=trace_id,
             guardrails=sorted({name for name, _ in events}),
         )

@@ -9,7 +9,7 @@
 """
 
 from dataclasses import dataclass
-from typing import Annotated, Any, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from langchain.agents import AgentState
 from langchain.agents.middleware import ModelRequest, dynamic_prompt
@@ -36,6 +36,9 @@ class Finding(TypedDict):
 
     summary: str
     data: dict[str, Any]  # FieldSat's reply, or FieldOracle's found and citations; empty if it failed
+    # Extension case 2: "ok", "failed" (raised, or its tool returned nothing) or "timed_out"
+    # (did not finish within SPECIALIST_TIMEOUT_S). /chat lists the specialists that are not "ok" in `missing`.
+    status: NotRequired[Literal["ok", "failed", "timed_out"]]
 
 
 def merge_findings(current: dict[str, Finding], update: dict[str, Finding]) -> dict[str, Finding]:

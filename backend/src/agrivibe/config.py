@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -62,5 +62,71 @@ class Settings(BaseSettings):
     # question lacks the field or the problem. ASK_FIRST=false turns it off (the baseline behaviour).
     ask_first: bool = True
 
+    # Extension case 2, Slow and Broken Tools (core/resilience.py).
+    # SPECIALIST_TIMEOUT_S: the most one specialist may take. A slower one is reported in /chat's `missing`
+    # and the answer goes on without it. It must stay below the frontend's 180 s wait. 90 s, because on live calls
+    # FieldOracle (vector search, rerank, a cited answer) took longer than 45 s: the limit is for a stuck
+    # specialist, not a normal one. The acceptance demo sets 8.
+    specialist_timeout_s: float = 90.0
+    # KNOWLEDGE_TIMEOUT_S, optional: the Knowledge Agent's own limit. Unset (the default): it uses
+    # SPECIALIST_TIMEOUT_S like every specialist. Set it when a short SPECIALIST_TIMEOUT_S (the demo's 8 s) would
+    # cut off FieldOracle, which embeds, searches, reranks and writes a cited answer.
+    knowledge_timeout_s: float | None = None
+    # TOOL_CACHE_TTL_S: how long a successful read-only FieldSat result is reused. 0 turns the cache off.
+    # Open-Meteo updates hourly and Sentinel-2 passes every few days, so 10 minutes loses nothing.
+    tool_cache_ttl_s: float = 600.0
+    # TOOL_RETRIES: extra attempts for a FieldSat call whose error looks temporary (timeout, 503). 0 turns it off.
+    tool_retries: int = 1
+
     # Lesson 3: the LLM-as-judge used by evals/ and post-deployment evaluation. Pin it; change it on purpose.
     judge_model: str = "openai:gpt-5.6-luna"
+
+    @field_validator("specialist_timeout_s", "tool_cache_ttl_s", "tool_retries", mode="before")
+    @classmethod
+    def _a_number(cls, value, info: ValidationInfo):
+        """Turns 'abc' or an empty value into an error that names the setting."""
+        name = (info.field_name or "").upper()
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"{name} must be a number, got {value!r}") from None
+        if name == "TOOL_RETRIES":
+            if number != int(number):
+                raise ValueError(f"TOOL_RETRIES must be a whole number, got {value!r}")
+            return int(number)
+        return number
+
+    @field_validator("knowledge_timeout_s", mode="before")
+    @classmethod
+    def _an_optional_number(cls, value):
+        """KNOWLEDGE_TIMEOUT_S may be left empty; anything else must be a number."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"KNOWLEDGE_TIMEOUT_S must be a number or empty, got {value!r}") from None
+
+    @field_validator("specialist_timeout_s", "knowledge_timeout_s")
+    @classmethod
+    def _timeout_in_range(cls, value: float | None, info: ValidationInfo) -> float | None:
+        if value is not None and not 0 < value <= 170:
+            raise ValueError(
+                f"{(info.field_name or '').upper()} must be more than 0 and at most 170 seconds (the frontend waits "
+                f"180 s for a whole answer), got {value:g}"
+            )
+        return value
+
+    @field_validator("tool_cache_ttl_s")
+    @classmethod
+    def _ttl_in_range(cls, value: float) -> float:
+        if not 0 <= value <= 86400:
+            raise ValueError(f"TOOL_CACHE_TTL_S must be between 0 (cache off) and 86400 seconds (a day), got {value:g}")
+        return value
+
+    @field_validator("tool_retries")
+    @classmethod
+    def _retries_in_range(cls, value: int) -> int:
+        if not 0 <= value <= 3:
+            raise ValueError(f"TOOL_RETRIES must be between 0 and 3, got {value}")
+        return value
