@@ -151,8 +151,7 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, fields: list[Know
             settings,
             openai_moderation(settings.openai_api_key.get_secret_value(), settings.moderation_model)
             if settings.moderation else None,
-        ), *prompt_tracing(settings, "agrivibe-orchestrator", fieldsat.prompt(ORCHESTRATOR_PROMPT)),
-            *tool_resilience(cache, retries=0)],  # the orchestrator's own list_fields is cached too
+        ), *prompt_tracing(settings, "agrivibe-orchestrator", fieldsat.prompt(ORCHESTRATOR_PROMPT))],
         # Extension case 5: one short question, before any specialist runs, when a detail is missing.
         ask_first=AskFirst(ModelReader(model), fields or []) if settings.ask_first else None,
         specialist_timeout_s=settings.specialist_timeout_s,
