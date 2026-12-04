@@ -13,12 +13,20 @@ def thought(title: str, content: str = "", **metadata) -> dict:
     return {"role": "assistant", "content": content, "metadata": {"title": title, **metadata}}
 
 
+CLARIFYING = "Needs one more detail"
+
+
 def trace(turn: Turn, n: int) -> list[dict]:
     """The tools the orchestrator called, in order: one thought, with a nested thought per step."""
+    if turn.asked_back:  # extension case 5: a short question came back before any agent ran
+        return [thought(CLARIFYING, "Asked you one short question before calling any agent.", status="done")]
     if not turn.tools_called:
         return []
     agents = sum(1 for name in turn.tools_called if name in FINDING_OF or name == "ask_advisory_agent")
-    missing = [FINDING_TITLES.get(name, name) for name, finding in turn.findings.items() if not finding.ok]
+    # The backend's `missing` list names every specialist that failed or timed out (extension case 2),
+    # the Advisory Agent included; older backends without it fall back to the findings with no data.
+    names = turn.missing or [name for name, finding in turn.findings.items() if not finding.ok]
+    missing = [FINDING_TITLES.get(name, name) for name in names]
     parent = f"turn-{n}"
     title = f"Worked with {agents} agent{'s' if agents != 1 else ''}" if agents else "Checked your fields"
     log = f"No data from {', '.join(missing)}" if missing else ""

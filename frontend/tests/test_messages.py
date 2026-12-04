@@ -65,3 +65,42 @@ def test_pending_and_failed_questions_are_shown_after_the_conversation():
 
     failed = messages.chat_messages([], failed=("Hi", "AgriVibe took too long."))
     assert failed[-1]["content"] == "⚠️ **No answer this time.** AgriVibe took too long."
+
+
+# --- extension cases 2 and 5 --------------------------------------------------------------------
+
+
+def test_a_clarifying_question_shows_that_no_agent_ran():
+    turn = Turn(message="Should I spray?", answer="Which field is this about?", tools_called=[],
+                status="needs_clarification")
+
+    shown = messages.turn_messages(turn, 0)
+
+    assert shown[1]["metadata"]["title"] == messages.CLARIFYING
+    assert "before calling any agent" in shown[1]["content"]
+    assert shown[2] == {"role": "assistant", "content": "Which field is this about?"}
+    # The question is still the turn's answer message, so 👍/👎 works on it.
+    assert messages.answer_turns([turn]) == {2: 0}
+
+
+def test_missing_from_the_backend_names_every_specialist_including_advisory():
+    turn = TURN.model_copy(update={"missing": ["farm_context", "advisory"], "tools_called": [*TURN.tools_called, "ask_advisory_agent"]})
+
+    parent, *_ = messages.trace(turn, 0)
+
+    assert parent["metadata"]["log"] == "No data from Farm context, Advisory"
+
+
+def test_a_timed_out_specialist_says_so():
+    timed_out = Finding(summary="This agent did not answer within 8 s, so its information is missing.", data={})
+    turn = TURN.model_copy(update={"findings": {**TURN.findings, "farm_context": timed_out}, "missing": ["farm_context"]})
+
+    _, *steps = messages.trace(turn, 0)
+
+    assert steps[3]["metadata"]["log"] == "Timed out"
+
+
+def test_older_backends_without_status_or_missing_still_work():
+    turn = Turn.model_validate({"message": "Hi", "answer": "Hello", "tools_called": []})
+
+    assert turn.status == "answered" and turn.missing == [] and not turn.asked_back

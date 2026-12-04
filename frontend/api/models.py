@@ -37,6 +37,11 @@ class Finding(BaseModel):
         return bool(self.data)
 
     @property
+    def timed_out(self) -> bool:
+        """True when the specialist did not answer within the backend's time limit (extension case 2)."""
+        return not self.ok and "did not answer within" in self.summary
+
+    @property
     def covered(self) -> bool:
         """False when the knowledge agent searched the guides and found nothing on the question."""
         return self.data.get("found", True)
@@ -52,6 +57,15 @@ class Turn(BaseModel):
     findings: dict[str, Finding] = {}
     seconds: float = 0.0
     trace_id: str | None = None  # the Langfuse trace of this turn, for 👍/👎 (Lesson 3)
+    # Extension case 5: "needs_clarification" when AgriVibe asked one short question before any agent ran.
+    status: str = "answered"
+    # Extension case 2: the specialists that failed or timed out on this turn, by name.
+    missing: list[str] = []
+
+    @property
+    def asked_back(self) -> bool:
+        """True when the answer is a clarifying question, not a reply."""
+        return self.status == "needs_clarification"
 
     @property
     def field_id(self) -> str | None:

@@ -15,7 +15,7 @@ STEPS = {
 }
 # Which finding each specialist leaves behind. Advisory leaves none: its work is the answer.
 FINDING_OF = {"ask_weather_agent": "weather", "ask_farm_context_agent": "farm_context", "ask_knowledge_agent": "knowledge"}
-FINDING_TITLES = {"weather": "Weather", "farm_context": "Farm context", "knowledge": "Knowledge"}
+FINDING_TITLES = {"weather": "Weather", "farm_context": "Farm context", "knowledge": "Knowledge", "advisory": "Advisory"}
 
 # A citation the knowledge agent leaves in its text: [cg-06-fertiliser-…-5] or [cg-06-…-5, cg-07-…-2].
 CITATION = re.compile(r"\s*\[([a-z]+-\d+[\w-]*(?:,\s*[a-z]+-\d+[\w-]*)*)\]")
@@ -66,6 +66,8 @@ def metric(key: str, value) -> tuple[str, str]:
 
 def status(finding: Finding) -> str:
     """A specialist's outcome: it found something, it had no data, or the guides do not cover it."""
+    if finding.timed_out:
+        return "Timed out"
     if not finding.ok:
         return "No data"
     if not finding.covered:
