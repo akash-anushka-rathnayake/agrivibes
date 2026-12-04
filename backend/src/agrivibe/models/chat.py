@@ -1,6 +1,6 @@
 """Bodies for POST /chat."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -41,6 +41,16 @@ class ChatResponse(BaseModel):
     user_id: str
     thread_id: str = Field(description="The conversation this reply belongs to. Send it back to continue.")
     answer: str
+    status: Literal["answered", "needs_clarification"] = Field(
+        default="answered",
+        description=(
+            "answered: a normal reply. needs_clarification: AgriVibe needs one more detail before any specialist "
+            "runs; `question` holds the question, and the farmer's reply on the same thread_id continues it."
+        ),
+    )
+    question: str | None = Field(
+        default=None, description="The clarifying question when status is needs_clarification, otherwise None."
+    )
     tools_called: list[str] = Field(
         description="Every tool the orchestrator called for this message, in order. The specialists are the ask_* tools."
     )

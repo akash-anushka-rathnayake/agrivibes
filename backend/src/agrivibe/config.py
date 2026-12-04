@@ -58,5 +58,9 @@ class Settings(BaseSettings):
     max_model_calls: int = 12
     max_tool_calls: int = 10
 
+    # Extension case 5, Ask First: one short clarifying question before any specialist runs when a decision
+    # question lacks the field or the problem. ASK_FIRST=false turns it off (the baseline behaviour).
+    ask_first: bool = True
+
     # Lesson 3: the LLM-as-judge used by evals/ and post-deployment evaluation. Pin it; change it on purpose.
     judge_model: str = "openai:gpt-5.6-luna"

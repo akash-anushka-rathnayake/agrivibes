@@ -56,6 +56,11 @@ class AgriVibeState(AgentState):
 
     requirements: NotRequired[Requirements]
     findings: Annotated[dict[str, Finding], merge_findings]
+    # Ask First (clarify.py). `status` is reset to "answered" with every new message; `pending` and
+    # `questions_in_a_row` carry an unfinished question over to the farmer's reply on the same thread.
+    status: NotRequired[str]
+    pending: NotRequired[dict[str, Any] | None]
+    questions_in_a_row: NotRequired[int]
 
 
 @dynamic_prompt

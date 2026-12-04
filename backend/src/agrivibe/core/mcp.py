@@ -11,7 +11,7 @@ and the server's instructions are added to the prompt of every agent that uses F
 
 import warnings
 from dataclasses import dataclass
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from fastmcp import Client, FastMCP
 from langchain.tools import BaseTool
@@ -19,6 +19,9 @@ from langchain.tools import BaseTool
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")  # langchain.mcp is marked beta; the warning is expected
     from langchain.mcp import MCPAdapter
+
+if TYPE_CHECKING:
+    from agrivibe.agents.orchestrator.clarify import KnownField
 
 START_FIELDSAT = "uv run fieldsat --demo --transport http --port 8001"
 
@@ -69,6 +72,24 @@ async def load_fieldsat(url: str | FastMCP) -> FieldSat:
             f"Could not reach the FieldSat MCP server at {url}. "
             f"Start it from your Level 6 Lesson 3 repo with: {START_FIELDSAT}"
         ) from error
+
+
+async def registered_fields(fieldsat: FieldSat) -> list["KnownField"]:
+    """Asks FieldSat's list_fields tool for the registered fields, once, at startup.
+
+    Ask First (extension case 5) matches the place a farmer names against these. If the call fails,
+    the list is empty and Ask First trusts the model's reading of the field instead.
+    """
+    from agrivibe.agents.orchestrator.clarify import KnownField
+
+    try:
+        (tool,) = pick_tools(fieldsat.tools, "list_fields")
+        reply = await tool.ainvoke({"type": "tool_call", "name": "list_fields", "args": {}, "id": "startup"})
+        data = (reply.artifact or {}).get("structured_content") or {}
+        return [KnownField(id=f["id"], name=f.get("name", "")) for f in data.get("fields", [])]
+    except Exception as error:  # noqa: BLE001 - the app still works without the list
+        warnings.warn(f"Could not list FieldSat's fields: {error}", stacklevel=2)
+        return []
 
 
 def pick_tools(tools: list[BaseTool], *names: str) -> list[BaseTool]:
