@@ -64,8 +64,10 @@ class Settings(BaseSettings):
 
     # Extension case 2, Slow and Broken Tools (core/resilience.py).
     # SPECIALIST_TIMEOUT_S: the most one specialist may take. A slower one is reported in /chat's `missing`
-    # and the answer goes on without it. It must stay below the frontend's 180 s wait.
-    specialist_timeout_s: float = 45.0
+    # and the answer goes on without it. It must stay below the frontend's 180 s wait. 90 s, because on live calls
+    # FieldOracle (vector search, rerank, a cited answer) took longer than 45 s: the limit is for a stuck
+    # specialist, not a normal one. The acceptance demo sets 8.
+    specialist_timeout_s: float = 90.0
     # TOOL_CACHE_TTL_S: how long a successful read-only FieldSat result is reused. 0 turns the cache off.
     # Open-Meteo updates hourly and Sentinel-2 passes every few days, so 10 minutes loses nothing.
     tool_cache_ttl_s: float = 600.0

@@ -537,7 +537,7 @@ def test_ten_concurrent_requests_all_answer_and_share_one_fieldsat_call(vector_s
 def test_settings_have_defaults():
     settings = Settings()
 
-    assert settings.specialist_timeout_s == 45.0
+    assert settings.specialist_timeout_s == 90.0
     assert settings.tool_cache_ttl_s == 600.0
     assert settings.tool_retries == 1
 
@@ -586,6 +586,8 @@ def test_the_note_is_skipped_when_the_answer_already_says_it():
     assert already_said("Spray later. The weather data is unavailable right now.", "weather")
     assert not already_said("Spray later. Rain is likely.", "weather")
     assert not already_said("The satellite data is unavailable.", "weather")  # names another specialist
+    # Seen in a live run: the model named the documents as "cultivation guidance".
+    assert already_said("Cultivation guidance and approved product/rate information are unavailable.", "knowledge")
     assert missing_note(["farm_context"], {"farm_context": {"status": "timed_out"}}) == (
         "Missing information: the satellite field health (Farm Context Agent) did not answer in time."
     )

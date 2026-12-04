@@ -38,7 +38,7 @@ def missing_specialists(events: list[tuple[str, str]]) -> list[str]:
 TOPIC = {
     "weather": re.compile(r"weather|rain|forecast", re.IGNORECASE),
     "farm_context": re.compile(r"satellite|ndvi|field health|greenness|imagery", re.IGNORECASE),
-    "knowledge": re.compile(r"document|guide|knowledge|record|circular", re.IGNORECASE),
+    "knowledge": re.compile(r"document|guid(?:e|ance)|cultivation|knowledge|record|circular|polic|subsid", re.IGNORECASE),
     "advisory": re.compile(r"recommendation|advis", re.IGNORECASE),
 }
 GONE = re.compile(
