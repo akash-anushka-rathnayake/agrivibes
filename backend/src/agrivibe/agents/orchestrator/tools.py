@@ -98,7 +98,8 @@ def save_requirements(
 
 
 def make_specialist_tools(
-    weather_agent, farm_context_agent, knowledge_agent, advisory_agent, timeout_s: float | None = None
+    weather_agent, farm_context_agent, knowledge_agent, advisory_agent, timeout_s: float | None = None,
+    knowledge_timeout_s: float | None = None,
 ) -> list[BaseTool]:
     """Wraps each specialist agent as a tool for the orchestrator.
 
@@ -113,6 +114,9 @@ def make_specialist_tools(
         advisory_agent: Built by build_advisory_agent.
         timeout_s: SPECIALIST_TIMEOUT_S (extension case 2): each specialist run is stopped after this many
             seconds and reported as timed out, so the orchestrator carries on without it. None: no limit.
+        knowledge_timeout_s: KNOWLEDGE_TIMEOUT_S, optional: the Knowledge Agent's own limit. FieldOracle embeds,
+            searches, reranks and writes a cited answer, which takes longer than reading one FieldSat value.
+            None: it uses `timeout_s` like the others.
 
     Returns:
         ask_weather_agent, ask_farm_context_agent, ask_knowledge_agent and ask_advisory_agent.
@@ -181,7 +185,7 @@ def make_specialist_tools(
         task = brief(question, runtime.state.get("requirements"))
         try:
             result = await run_with_timeout(
-                "knowledge", timeout_s, knowledge_agent.ainvoke({"messages": [{"role": "user", "content": task}]})
+                "knowledge", knowledge_timeout_s or timeout_s, knowledge_agent.ainvoke({"messages": [{"role": "user", "content": task}]})
             )
             answer = result["structured_response"]  # a CitedAnswer
             # Each sentence followed by the passages it cites, and every cited id once, in order.

@@ -155,6 +155,7 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, fields: list[Know
         # Extension case 5: one short question, before any specialist runs, when a detail is missing.
         ask_first=AskFirst(ModelReader(model), fields or []) if settings.ask_first else None,
         specialist_timeout_s=settings.specialist_timeout_s,
+        knowledge_timeout_s=settings.knowledge_timeout_s,
     )
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
     return ChatService(orchestrator, observability=get_observability(), tags=tags)

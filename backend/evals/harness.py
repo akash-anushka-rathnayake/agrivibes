@@ -81,6 +81,7 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
         guardrails=orchestrator_guardrails(settings, moderate),
         ask_first=AskFirst(ModelReader(model), await registered_fields(fieldsat)) if settings.ask_first else None,
         specialist_timeout_s=settings.specialist_timeout_s,
+        knowledge_timeout_s=settings.knowledge_timeout_s,
     )
     return ChatService(orchestrator)
 

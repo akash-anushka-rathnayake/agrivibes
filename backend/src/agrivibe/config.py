@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     # FieldOracle (vector search, rerank, a cited answer) took longer than 45 s: the limit is for a stuck
     # specialist, not a normal one. The acceptance demo sets 8.
     specialist_timeout_s: float = 90.0
+    # KNOWLEDGE_TIMEOUT_S, optional: the Knowledge Agent's own limit. Unset (the default): it uses
+    # SPECIALIST_TIMEOUT_S like every specialist. Set it when a short SPECIALIST_TIMEOUT_S (the demo's 8 s) would
+    # cut off FieldOracle, which embeds, searches, reranks and writes a cited answer.
+    knowledge_timeout_s: float | None = None
     # TOOL_CACHE_TTL_S: how long a successful read-only FieldSat result is reused. 0 turns the cache off.
     # Open-Meteo updates hourly and Sentinel-2 passes every few days, so 10 minutes loses nothing.
     tool_cache_ttl_s: float = 600.0
@@ -92,13 +96,24 @@ class Settings(BaseSettings):
             return int(number)
         return number
 
-    @field_validator("specialist_timeout_s")
+    @field_validator("knowledge_timeout_s", mode="before")
     @classmethod
-    def _timeout_in_range(cls, value: float) -> float:
-        if not 0 < value <= 170:
+    def _an_optional_number(cls, value):
+        """KNOWLEDGE_TIMEOUT_S may be left empty; anything else must be a number."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"KNOWLEDGE_TIMEOUT_S must be a number or empty, got {value!r}") from None
+
+    @field_validator("specialist_timeout_s", "knowledge_timeout_s")
+    @classmethod
+    def _timeout_in_range(cls, value: float | None, info: ValidationInfo) -> float | None:
+        if value is not None and not 0 < value <= 170:
             raise ValueError(
-                f"SPECIALIST_TIMEOUT_S must be more than 0 and at most 170 seconds (the frontend waits 180 s "
-                f"for a whole answer), got {value:g}"
+                f"{(info.field_name or '').upper()} must be more than 0 and at most 170 seconds (the frontend waits "
+                f"180 s for a whole answer), got {value:g}"
             )
         return value
 

@@ -54,7 +54,7 @@ class SlowModel(ScriptedChatModel):
 
 
 def build(vector_store, *, timeout_s=None, ttl_s=600.0, retries=1, slow_seconds=5.0, fieldsat_calls=None,
-          settings=None, models=None, **replies):
+          settings=None, models=None, knowledge_timeout_s=None, **replies):
     """The real agent graph with scripted models, the case 2 pieces wired as in dependencies.py.
 
     Pass `models` to use a given model for a specialist, for example a SlowModel.
@@ -77,6 +77,7 @@ def build(vector_store, *, timeout_s=None, ttl_s=600.0, retries=1, slow_seconds=
         checkpointer=InMemorySaver(),
         store=InMemoryStore(),
         specialist_timeout_s=timeout_s,
+        knowledge_timeout_s=knowledge_timeout_s,
     )
     service = ChatService(agent)
     app.dependency_overrides[get_chat_service] = lambda: service
@@ -226,6 +227,27 @@ def test_a_timed_out_knowledge_agent_is_named_in_missing(client, vector_store):
 
     assert body["missing"] == ["knowledge"]
     assert body["answer"].startswith("I could not reach the documents")
+
+
+def test_the_knowledge_agent_can_have_its_own_longer_limit(client, vector_store):
+    """Found in a live demo run: at SPECIALIST_TIMEOUT_S=8, FieldOracle was cut off along with the slow field."""
+    build(
+        vector_store,
+        timeout_s=0.3,
+        knowledge_timeout_s=5.0,
+        models={"knowledge": SlowModel(replies=[
+            calls(("CitedAnswer", {"found": False, "sentences": []})),
+        ])},
+        orchestrator=[
+            calls(("ask_knowledge_agent", {"question": "When do subsidy claims close?"})),
+            AIMessage(content="The documents do not cover this."),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+
+    assert body["missing"] == []  # 2 s is over the 0.3 s specialist limit, but within the knowledge limit
+    assert body["findings"]["knowledge"]["data"] == {"found": False, "citations": []}
 
 
 def test_a_timed_out_advisory_agent_still_gives_the_farmer_the_evidence(client, vector_store):
@@ -538,6 +560,7 @@ def test_settings_have_defaults():
     settings = Settings()
 
     assert settings.specialist_timeout_s == 90.0
+    assert settings.knowledge_timeout_s is None
     assert settings.tool_cache_ttl_s == 600.0
     assert settings.tool_retries == 1
 
@@ -562,6 +585,8 @@ def test_settings_read_the_environment(monkeypatch):
         ("TOOL_CACHE_TTL_S", "-1", "TOOL_CACHE_TTL_S must be between 0"),
         ("TOOL_CACHE_TTL_S", "ten minutes", "TOOL_CACHE_TTL_S must be a number"),
         ("TOOL_RETRIES", "5", "TOOL_RETRIES must be between 0 and 3"),
+        ("KNOWLEDGE_TIMEOUT_S", "0", "KNOWLEDGE_TIMEOUT_S must be more than 0"),
+        ("KNOWLEDGE_TIMEOUT_S", "ninety", "KNOWLEDGE_TIMEOUT_S must be a number or empty"),
         ("TOOL_RETRIES", "1.5", "TOOL_RETRIES must be a whole number"),
     ],
 )
@@ -573,6 +598,13 @@ def test_invalid_settings_fail_with_a_clear_error(monkeypatch, name, value, mess
 
 
 # --- how the answer names what is missing -------------------------------------------------------
+
+
+def test_an_empty_knowledge_timeout_means_the_same_limit_as_the_others(monkeypatch):
+    monkeypatch.setenv("KNOWLEDGE_TIMEOUT_S", "")
+    assert Settings().knowledge_timeout_s is None
+    monkeypatch.setenv("KNOWLEDGE_TIMEOUT_S", "90")
+    assert Settings().knowledge_timeout_s == 90.0
 
 
 def test_missing_lists_each_specialist_once_in_order():

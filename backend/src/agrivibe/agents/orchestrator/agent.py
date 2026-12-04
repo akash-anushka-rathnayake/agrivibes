@@ -21,6 +21,7 @@ def build_orchestrator(
     guardrails=(),
     ask_first=None,
     specialist_timeout_s: float | None = None,
+    knowledge_timeout_s: float | None = None,
 ):
     """Builds the orchestrator: the one agent the farmer talks to.
 
@@ -43,6 +44,8 @@ def build_orchestrator(
             the guardrails, so a refused message is never asked about, and before any model call.
         specialist_timeout_s: SPECIALIST_TIMEOUT_S (extension case 2): the most a specialist may take. One that
             takes longer is reported as timed out and the orchestrator answers without it. None: no limit.
+        knowledge_timeout_s: KNOWLEDGE_TIMEOUT_S, optional: the Knowledge Agent's own limit. None: the same as
+            specialist_timeout_s.
 
     Returns:
         A compiled agent graph. Run it with `ainvoke`, a `thread_id` and a `FarmerContext`.
@@ -51,7 +54,8 @@ def build_orchestrator(
         *pick_tools(fieldsat.tools, "list_fields"),
         save_requirements,
         *make_specialist_tools(
-            weather_agent, farm_context_agent, knowledge_agent, advisory_agent, timeout_s=specialist_timeout_s
+            weather_agent, farm_context_agent, knowledge_agent, advisory_agent, timeout_s=specialist_timeout_s,
+            knowledge_timeout_s=knowledge_timeout_s,
         ),
     ]
     return create_agent(
