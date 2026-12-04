@@ -211,6 +211,7 @@ The slow and failing verification fields exist only in FieldSat's demo mode:
 
 ```bash
 echo "SPECIALIST_TIMEOUT_S=8" >> .env
+echo "KNOWLEDGE_TIMEOUT_S=90" >> .env
 docker compose -f compose.yaml -f compose.demo.yaml up -d --build
 docker compose exec -T backend python - --group demo < backend/scripts/manual_scenarios.py
 ```

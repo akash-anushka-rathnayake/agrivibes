@@ -80,7 +80,7 @@ Data comes only from tools. The model writes summaries; the numbers in `findings
 
 ## 5. How you know it works
 
-- **Tests:** 77 new backend tests with fakes. They count real FieldSat calls for the cache, measure elapsed time for
+- **Tests:** 81 new backend tests with fakes. They count real FieldSat calls for the cache, measure elapsed time for
   the timeout, and assert that every model was called 0 times for a clarification.
 - **Golden set:** 18 items, with deterministic checks on `status`, `missing` and events before the judge.
 - **A trace:** open a Langfuse trace for a clarification turn. It shows `AskFirst.before_agent`, one reader model call
@@ -131,7 +131,7 @@ See extension.md. One line each:
 | Allow three questions | `clarify.py` → `MAX_QUESTIONS_IN_A_ROW = 3` | and update `test_never_more_than_two_questions_in_a_row` |
 | Turn Ask First off | `.env` → `ASK_FIRST=false` | restart the backend; nothing else changes |
 | Different time limit | `.env` → `SPECIALIST_TIMEOUT_S=8` | `docker compose up -d backend` |
-| A time limit for one specialist only | `tools.py` → pass a different `timeout_s` to the `run_with_timeout` of that tool | e.g. a `KNOWLEDGE_TIMEOUT_S` setting in `config.py` |
+| A longer limit for the Knowledge Agent only | `.env` → `KNOWLEDGE_TIMEOUT_S=90` | it is already a setting; empty means the same as `SPECIALIST_TIMEOUT_S` |
 | Don't cache satellite readings | `resilience.py` → remove `get_satellite_analysis` from `READ_ONLY_TOOLS` | then `test_cache…satellite` items expect no hit |
 | Cache off | `.env` → `TOOL_CACHE_TTL_S=0` | |
 | No retry | `.env` → `TOOL_RETRIES=0` | |
@@ -158,7 +158,7 @@ To see a change working, run the matching test file, for example `uv run pytest 
    question. The answer still comes, "No data from Weather, Farm context" shows, and `missing` names both
    (show `docker compose logs backend`). Then `docker compose start fieldsat`.
 5. **(0:30) The slow field.** Show the local demo-mode recording or terminal run of
-   "Should I spray fungicide on SL-PADDY-SLOW this week?" with `SPECIALIST_TIMEOUT_S=8`: about 8–10 s of waiting on
+   "Should I spray fungicide on SL-PADDY-SLOW this week?" with `SPECIALIST_TIMEOUT_S=8` and `KNOWLEDGE_TIMEOUT_S=90`: about 8–10 s of waiting on
    the slow tool, and `missing: ["farm_context"]`. SL-PADDY-SLOW exists only in demo mode, which is local by design.
 6. **(1:00) One Langfuse trace** in detail: the spans, the scores and `environment=production`.
 7. **(0:30) Close:** the tests and the eval gate passing on the final PR in GitHub Actions.

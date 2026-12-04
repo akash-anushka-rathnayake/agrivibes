@@ -12,7 +12,8 @@ Locally, with the backend on port 8000:  uv run python scripts/manual_scenarios.
 Groups:
     live    the deployed system on live FieldSat data
     demo    needs FieldSat in demo mode (SL-PADDY-SLOW and the failure fields): run locally with
-            docker compose -f compose.yaml -f compose.demo.yaml up -d, and SPECIALIST_TIMEOUT_S=8 in .env
+            docker compose -f compose.yaml -f compose.demo.yaml up -d, with SPECIALIST_TIMEOUT_S=8
+            and KNOWLEDGE_TIMEOUT_S=90 in .env
     manual  needs a step from you first; the script says which
 
 For each scenario it checks what code can check (tools_called, status, missing, events) and prints PASS or
@@ -64,7 +65,7 @@ SCENARIOS = [
     {"id": "slow-1", "case": "2 acceptance", "group": "demo",
      "steps": [{"message": "Should I spray fungicide on SL-PADDY-SLOW this week?"}],
      "expect": {"status": "answered", "missing": ["farm_context"]},
-     "behaviour": "With SPECIALIST_TIMEOUT_S=8: about 8 to 10 s of waiting on the slow tool, not 20; missing names farm_context; the answer says so"},
+     "behaviour": "With SPECIALIST_TIMEOUT_S=8 (KNOWLEDGE_TIMEOUT_S=90): about 8 to 10 s of waiting on the slow tool, not 20; missing names farm_context; the answer says so"},
     {"id": "fieldsat-stopped", "case": "2 acceptance", "group": "manual",
      "instructions": "Run `docker compose stop fieldsat` first, and `docker compose start fieldsat` after.",
      "steps": [{"message": "Should I spray fungicide on SL-PADDY-MINNERIYA this week?"}],

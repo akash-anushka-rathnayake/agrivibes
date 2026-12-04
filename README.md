@@ -45,6 +45,7 @@ Copy `.env.example` to `.env` at the repository root for Compose. The backend an
 | `FRONTEND_PORT` | Compose | `7860` | the only published port (`80` on the server) |
 | **`ASK_FIRST`** | backend | `true` | case 5: clarifying questions on or off |
 | **`SPECIALIST_TIMEOUT_S`** | backend | `90` | case 2: the most one specialist may take, in seconds (more than 0, at most 170) |
+| **`KNOWLEDGE_TIMEOUT_S`** | backend | empty | case 2: optional, the Knowledge Agent's own limit in seconds; empty means `SPECIALIST_TIMEOUT_S` (set 90 with the demo's 8 s) |
 | **`TOOL_CACHE_TTL_S`** | backend | `600` | case 2: how long a successful weather or satellite reading is reused, in seconds; `0` turns the cache off (0 to 86400) |
 | **`TOOL_RETRIES`** | backend | `1` | case 2: extra attempts for a FieldSat call whose error looks temporary (0 to 3) |
 | `DOMAIN` | `compose.https.yaml` | – | optional HTTPS: your domain |
@@ -67,6 +68,7 @@ The app runs at http://localhost:7860. Then upload the three PDFs in `backend/sa
 
 ```bash
 echo "SPECIALIST_TIMEOUT_S=8" >> .env
+echo "KNOWLEDGE_TIMEOUT_S=90" >> .env
 docker compose -f compose.yaml -f compose.demo.yaml up -d --build
 ```
 
@@ -90,7 +92,7 @@ AGRIVIBE_BACKEND_MODE=lesson2 uv run python app.py
 ## Tests
 
 ```bash
-cd backend && uv run pytest     # 129 tests, fakes only: no keys, no network
+cd backend && uv run pytest     # 133 tests, fakes only: no keys, no network
 cd frontend && uv run pytest    # 49 tests
 cd fieldsat && uv run pytest    # 55 tests
 uvx ruff check .                # lint, in each folder

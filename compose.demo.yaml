@@ -4,7 +4,8 @@
 #
 #   docker compose -f compose.yaml -f compose.demo.yaml up -d --build
 #
-# Put SPECIALIST_TIMEOUT_S=8 in .env to reproduce the case 2 acceptance example on SL-PADDY-SLOW.
+# Put SPECIALIST_TIMEOUT_S=8 and KNOWLEDGE_TIMEOUT_S=90 in .env to reproduce the case 2 acceptance example on
+# SL-PADDY-SLOW (the Knowledge Agent needs longer than 8 s, so it gets its own limit).
 
 services:
   fieldsat:

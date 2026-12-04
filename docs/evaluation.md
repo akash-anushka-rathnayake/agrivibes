@@ -21,7 +21,7 @@ timing tests).
 
 | Suite | Before (baseline) | After | New tests |
 |---|---:|---:|---|
-| backend | 52 | 129 | `test_ask_first.py` (32), `test_slow_and_broken.py` (35), `test_golden.py` (10) |
+| backend | 52 | 133 | `test_ask_first.py` (32), `test_slow_and_broken.py` (39), `test_golden.py` (10) |
 | frontend | 45 | 49 | 4 in `test_messages.py` |
 | fieldsat | 55 | 55 | unchanged |
 
@@ -148,5 +148,6 @@ Found in the first live run (local Docker, live FieldSat data, real model):
 | 9 | With `SPECIALIST_TIMEOUT_S=45`, FieldOracle timed out on a normal decision question ("Should I spray?" → "Minneriya" → "Leaf blast"). The answer was still safe and named the missing documents, but knowledge evidence a normal run needs was lost. | `missing: ["knowledge"]`; backend log `FieldOracle timed out after 45 s` | The default is now 90 s. The limit is for a stuck specialist, not a normal one, and 90 s is still well under the frontend's 180 s. The acceptance demo keeps 8 s. |
 | 10 | The same answer already said "Cultivation guidance … unavailable", but the "Missing information" sentence was still added: the check did not read "guidance" as naming the documents. | a duplicate line at the end of the answer | The knowledge topic now matches guidance, cultivation, policy and subsidy wording. There is a test with the exact sentence from the run. |
 | 11 | Input moderation returned HTTP 403: the OpenAI key was not allowed to call the Moderations endpoint, so the baseline guardrail failed open on every turn (`moderation_unavailable`). | backend log `moderation failed, message let through: Error code: 403` | A configuration fix, not code: the key's permissions were changed so moderation runs. This is now a check in docs/deployment.md. |
+| 12 | In demo mode with `SPECIALIST_TIMEOUT_S=8`, every decision question on SL-PADDY-SLOW listed both `farm_context` and `knowledge` in `missing`: FieldOracle needs more than 8 s, so the acceptance example could not show only the slow specialist. | backend log: `FieldOracle timed out after 8 s` next to `farm_context_agent timed out after 8 s` | An optional `KNOWLEDGE_TIMEOUT_S` gives the Knowledge Agent its own limit (empty: the same as `SPECIALIST_TIMEOUT_S`). The demo uses 8 s and 90 s. The two slow golden items set both, with a test. |
 
 **TO FILL:** add any failure the real-model evals or the manual scenarios reveal, with what you changed.

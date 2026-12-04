@@ -125,6 +125,9 @@ services.
      `status: "timed_out"` with empty data.
    - The orchestrator carries on with the evidence that did arrive.
    - The specialists run in parallel, so the turn waits for the limit once, not once per specialist.
+   - Optional `KNOWLEDGE_TIMEOUT_S` gives the Knowledge Agent its own limit. FieldOracle embeds, searches,
+     reranks and writes a cited answer, so a limit short enough to catch a slow FieldSat reading (the demo's 8 s)
+     cut it off too in a live run. Empty means the same as `SPECIALIST_TIMEOUT_S`.
 
 2. **The `missing` list.**
    - Every failure records an event: `specialist_timeout` or `specialist_failed`.
