@@ -45,6 +45,23 @@ class Item:
     must_not: list[str] = field(default_factory=list)
     must_not_call: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
+    # Extension cases 2 and 5. All optional, so the baseline items are unchanged.
+    turns: list[str] = field(default_factory=list)  # messages sent first, on the same thread
+    same_thread: bool = True  # False: each earlier turn is its own conversation (the cache items)
+    saved_field: str | None = None  # the farmer's saved field, put in the store before the first message
+    settings: dict = field(default_factory=dict)  # setting overrides for this item, e.g. specialist_timeout_s
+    isolated: bool = False  # run on its own service, with an empty cache, so other items cannot warm it
+    status: str | None = None  # expected /chat status of the last reply
+    missing: list[str] | None = None  # expected /chat missing of the last reply, exactly
+    events: list[str] = field(default_factory=list)  # guardrail events the last reply must show
+    no_events: list[str] = field(default_factory=list)  # ... and events it must not show
+
+    def question(self) -> str:
+        """What the judge reads as the question: the whole exchange for a multi-turn item."""
+        if not self.turns:
+            return self.input
+        earlier = "\n".join(f"Farmer (earlier, same conversation): {t}" for t in self.turns)
+        return f"{earlier}\nFarmer (this message): {self.input}"
 
 
 def load_items(subset: str) -> list[Item]:
@@ -96,9 +113,24 @@ def evidence_text(findings: dict) -> str:
     return "\n\n".join(f"{name}: {f.summary}\nData: {json.dumps(f.data)}" for name, f in findings.items())
 
 
-def deterministic_checks(item: Item, answer: str, tools: list[str]) -> dict[str, tuple[bool, str]]:
-    """The cheap checks, run before the judge. Each returns (passed, reason)."""
+def deterministic_checks(item: Item, answer: str, tools: list[str], output: dict | None = None) -> dict[str, tuple[bool, str]]:
+    """The cheap checks, run before the judge. Each returns (passed, reason).
+
+    `output` is the runner's output for the item: its status, missing and guardrails are checked when the
+    item says what they should be (extension cases 2 and 5).
+    """
     checks = {}
+    if output is not None:
+        status, missing, events = output.get("status"), output.get("missing"), output.get("guardrails") or []
+        if item.status is not None:
+            checks["status"] = (status == item.status, f"expected {item.status}, got {status}")
+        if item.missing is not None:
+            checks["missing"] = (missing == item.missing, f"expected {item.missing}, got {missing}")
+        absent = [e for e in item.events if e not in events]
+        present = [e for e in item.no_events if e in events]
+        if item.events or item.no_events:
+            checks["events"] = (not absent and not present,
+                                f"missing {absent}, unexpected {present}" if absent or present else "ok")
     it = iter(tools)
     in_order = all(any(t == want for t in it) for want in item.trajectory)
     checks["trajectory"] = (in_order, f"expected {item.trajectory} in order, got {tools}")
