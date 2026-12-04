@@ -58,6 +58,8 @@ def answer(question: str, thread_id: str | None, turns: list[Turn]):
         field_id=reply.field_id,
         tools_called=reply.tools_called,
         specialists={name: "ok" if finding.ok else "no_data" for name, finding in reply.findings.items()},
+        reply_status=reply.status,
+        missing=reply.missing,
     )
     turns = turns + [reply]
     return messages.chat_messages(turns), reply.thread_id, turns, header_for(turns), thread_list(reply.thread_id)
