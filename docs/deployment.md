@@ -81,7 +81,7 @@ Set these production values in `.env`:
 
 ```
 FRONTEND_PORT=80
-SPECIALIST_TIMEOUT_S=45
+SPECIALIST_TIMEOUT_S=90
 TOOL_CACHE_TTL_S=600
 TOOL_RETRIES=1
 ASK_FIRST=true
@@ -100,6 +100,16 @@ docker compose logs backend | grep "FieldSat tools"
 
 The last line should list `list_fields, get_satellite_analysis, get_weather_context`. The backend refuses to start
 if FieldSat cannot be reached.
+
+Check that input moderation works. This must print nothing:
+
+```bash
+docker compose logs backend | grep "moderation failed"
+```
+
+If it prints `Error code: 403`, the OpenAI key may not call the Moderations endpoint and the guardrail is not
+running. In the OpenAI platform, give the key's permissions "All" (or allow moderations), then restart with
+`docker compose up -d backend`.
 
 Production settings already in place:
 

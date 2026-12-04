@@ -141,4 +141,12 @@ Found while building and testing. Each one changed the code.
 | 7 | A cache golden item that repeats a question **on the same thread** could pass or fail for the wrong reason: the model may repeat its earlier answer without calling the tool. | Reviewing the golden items | The cache items send their first question as a separate conversation (`same_thread: false`), which is also how the cache is used across farmers. |
 | 8 | After two questions, the orchestrator's own prompt ("ask them to choose") could produce a third question. | Tracing the two-question flow through the prompt | Ask First's hand-off note says "do not ask again", and the orchestrator prompt has one line that honours it. |
 
-**TO FILL:** add any failure the real-model runs or the manual scenarios reveal, with what you changed.
+Found in the first live run (local Docker, live FieldSat data, real model):
+
+| # | Failure | How it showed | What changed |
+|---|---|---|---|
+| 9 | With `SPECIALIST_TIMEOUT_S=45`, FieldOracle timed out on a normal decision question ("Should I spray?" → "Minneriya" → "Leaf blast"). The answer was still safe and named the missing documents, but knowledge evidence a normal run needs was lost. | `missing: ["knowledge"]`; backend log `FieldOracle timed out after 45 s` | The default is now 90 s. The limit is for a stuck specialist, not a normal one, and 90 s is still well under the frontend's 180 s. The acceptance demo keeps 8 s. |
+| 10 | The same answer already said "Cultivation guidance … unavailable", but the "Missing information" sentence was still added: the check did not read "guidance" as naming the documents. | a duplicate line at the end of the answer | The knowledge topic now matches guidance, cultivation, policy and subsidy wording. There is a test with the exact sentence from the run. |
+| 11 | Input moderation returned HTTP 403: the OpenAI key was not allowed to call the Moderations endpoint, so the baseline guardrail failed open on every turn (`moderation_unavailable`). | backend log `moderation failed, message let through: Error code: 403` | A configuration fix, not code: the key's permissions were changed so moderation runs. This is now a check in docs/deployment.md. |
+
+**TO FILL:** add any failure the real-model evals or the manual scenarios reveal, with what you changed.

@@ -44,7 +44,7 @@ Copy `.env.example` to `.env` at the repository root for Compose. The backend an
 | `MODERATION` | backend | `true` | input moderation (baseline guardrail) |
 | `FRONTEND_PORT` | Compose | `7860` | the only published port (`80` on the server) |
 | **`ASK_FIRST`** | backend | `true` | case 5: clarifying questions on or off |
-| **`SPECIALIST_TIMEOUT_S`** | backend | `45` | case 2: the most one specialist may take, in seconds (more than 0, at most 170) |
+| **`SPECIALIST_TIMEOUT_S`** | backend | `90` | case 2: the most one specialist may take, in seconds (more than 0, at most 170) |
 | **`TOOL_CACHE_TTL_S`** | backend | `600` | case 2: how long a successful weather or satellite reading is reused, in seconds; `0` turns the cache off (0 to 86400) |
 | **`TOOL_RETRIES`** | backend | `1` | case 2: extra attempts for a FieldSat call whose error looks temporary (0 to 3) |
 | `DOMAIN` | `compose.https.yaml` | – | optional HTTPS: your domain |

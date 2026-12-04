@@ -119,7 +119,7 @@ services.
 
 ### Design
 
-1. **A time limit per specialist** (`SPECIALIST_TIMEOUT_S`, default 45 s).
+1. **A time limit per specialist** (`SPECIALIST_TIMEOUT_S`, default 90 s, raised from 45 s after a live run; see evaluation.md).
    - Each `ask_*` tool wraps its specialist's `ainvoke` in `run_with_timeout`, which uses `asyncio.wait_for`. On
      timeout the specialist's task is **cancelled** (not left running) and its finding becomes
      `status: "timed_out"` with empty data.
@@ -189,7 +189,7 @@ services.
   few days, so 10 minutes loses nothing a farmer would act on.
 - The cache is per process: empty after a restart and not shared between workers. That is acceptable at one worker;
   more workers would need Redis.
-- A low time limit protects latency but can drop a specialist that was only a little slow. The default (45 s) is
+- A low time limit protects latency but can drop a specialist that was only a little slow. The default (90 s) is
   far above normal specialist times. The acceptance demo uses 8.
 - The added "Missing information" sentence can repeat what the model said in other words. A repetition is safer
   than silence.
