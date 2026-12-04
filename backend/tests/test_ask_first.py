@@ -359,3 +359,27 @@ def test_model_reader_returns_a_reading_and_sees_the_pending_question():
     assert "SL-PADDY-KALA-WEWA: Kala Wewa Paddy Fields" in system
     assert 'Earlier the farmer asked: "Should I spray?"' in system
     assert FIELD_QUESTION in system
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["I farm SL-PADDY-MINNERIYA. Should I apply fertiliser this week?", "Should I fertilise SL-PADDY-INJECT this week?",
+     "Can I put urea on SL-PADDY-MINNERIYA now?", "Brown planthopper on SL-PADDY-MINNERIYA. Should I spray?"],
+)
+def test_a_named_task_or_problem_is_never_asked_for_even_if_the_reader_misses_it(client, vector_store, message):
+    READINGS[message] = Reading(question_type="decision")  # the reader saw no problem: the backup finds it
+    try:
+        build(vector_store, orchestrator=[AIMessage(content="Here is the advice.")])
+
+        body = chat(client, message)
+
+        assert body["status"] == "answered"
+    finally:
+        del READINGS[message]
+
+
+def test_a_bare_spray_is_still_vague():
+    from agrivibe.agents.orchestrator.clarify import PROBLEM_WORDS
+
+    assert PROBLEM_WORDS.search("Should I spray?") is None
+    assert PROBLEM_WORDS.search("Should I spray my field this week?") is None

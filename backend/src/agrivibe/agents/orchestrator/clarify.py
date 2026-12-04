@@ -55,6 +55,17 @@ QUESTIONS: dict[str, str] = {
 }
 MAX_QUESTIONS_IN_A_ROW = 2
 
+# Tasks, inputs and problems a farmer names in so many words. If the reader misses one, this finds it, so a
+# clear question ("Should I fertilise this week?") never gets an unneeded question. Deterministic backup only:
+# the reader still handles everything else.
+PROBLEM_WORDS = re.compile(
+    r"\b(?:fertili[sz]\w*|urea|mop|tsp|top[ -]?dressing|fungicide|herbicide|insecticide|pesticide|weed\w*|"
+    r"irrigat\w*|harvest\w*|plant(?:ing)?|sow\w*|lime|compost|manure|blast|blight|sheath|rot|"
+    r"(?:brown )?plant ?hopper|bph|stem borer|leaf ?folder|gall midge|thrips|bug|pest|disease|yellow\w*|"
+    r"brown spots?|lodging|drought|flood\w*)\b",
+    re.IGNORECASE,
+)
+
 # Verification fields from FieldSat's demo mode. Only matched by their exact ID, because their names
 # use ordinary words ("poor", "slow") that a farmer writes without meaning those fields.
 TEST_FIELD = re.compile(r"verification", re.IGNORECASE)
@@ -88,8 +99,9 @@ class Reading(BaseModel):
         description=(
             "What the decision or question is about, in a few words, only if the message says it: a pest, disease "
             "or symptom (leaf blast, brown planthopper, yellow leaves), or the specific input or task (fungicide, "
-            "urea, fertiliser, top dressing, weeding, harvest). Null for a bare action such as 'spray' that names "
-            "nothing to spray and nothing wrong."
+            "urea, fertiliser, top dressing, weeding, harvest). Fertilising, irrigating, weeding, harvesting or "
+            "planting is the task itself, so it counts. Null only when the action could mean many things and "
+            "nothing wrong is named, such as a bare 'spray' or 'treat it'."
         ),
     )
     new_question: bool = Field(
@@ -210,6 +222,9 @@ class AskFirst(AgentMiddleware[AskFirstState]):
             logger.warning("ask_first could not read the message, carrying on: %s", error)
             record("ask_first_unavailable", str(error))
             return {"pending": None, "questions_in_a_row": 0}
+
+        if not reading.problem and (found := PROBLEM_WORDS.search(text)):
+            reading = reading.model_copy(update={"problem": found.group(0).lower()})
 
         valid_ids = {f.id for f in self.fields}
         named = match_field(text, self.fields) or (reading.field_id if reading.field_id in valid_ids else None)
