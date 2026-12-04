@@ -28,6 +28,7 @@ from agrivibe.core.guardrails import (
 )
 from agrivibe.core.llm import create_chat_model
 from agrivibe.core.mcp import registered_fields
+from agrivibe.core.resilience import ToolResultCache, tool_resilience
 from agrivibe.service.chatting import ChatService
 from tests.fakes import FakeVectorStore, load_fake_fieldsat
 
@@ -65,19 +66,21 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
     else:
         vector_store = FakeVectorStore()
     guards = specialist_guardrails(settings)
+    next_to_tool = tool_resilience(ToolResultCache(settings.tool_cache_ttl_s), settings.tool_retries)
     moderate = (openai_moderation(settings.openai_api_key.get_secret_value(), settings.moderation_model)
                 if settings.moderation else None)
     orchestrator = build_orchestrator(
         model,
         fieldsat,
-        build_weather_agent(model, fieldsat, guards),
-        build_farm_context_agent(model, fieldsat, guards),
+        build_weather_agent(model, fieldsat, guards, next_to_tool),
+        build_farm_context_agent(model, fieldsat, guards, next_to_tool),
         build_fieldoracle_agent(model, vector_store, k=settings.search_k),
         build_advisory_agent(model, advisory_guardrails(settings)),
         checkpointer=InMemorySaver(),
         store=InMemoryStore(),
         guardrails=orchestrator_guardrails(settings, moderate),
         ask_first=AskFirst(ModelReader(model), await registered_fields(fieldsat)) if settings.ask_first else None,
+        specialist_timeout_s=settings.specialist_timeout_s,
     )
     return ChatService(orchestrator)
 

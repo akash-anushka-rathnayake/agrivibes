@@ -33,6 +33,7 @@ from agrivibe.core.guardrails import (
 from agrivibe.core.llm import create_chat_model
 from agrivibe.core.mcp import FieldSat
 from agrivibe.core.reranker import Reranker
+from agrivibe.core.resilience import ToolResultCache, tool_resilience
 from agrivibe.core.tracing import Observability, create_observability, create_tracer, prompt_tracing
 from agrivibe.db.vectorstore import create_vector_store
 from agrivibe.service.answering import AnswerService
@@ -114,11 +115,17 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, fields: list[Know
     model = create_chat_model(settings)
     # Lesson 3: the guardrails each agent needs (core/guardrails.py). GUARDRAILS=false leaves only the error counter.
     specialist_guards = specialist_guardrails(settings)
+    # Extension case 2: one cache for every FieldSat reader, shared by both specialists and every farmer,
+    # and one retry for temporary errors. Both sit next to the FieldSat call (core/resilience.py).
+    cache = ToolResultCache(settings.tool_cache_ttl_s)
+    next_to_tool = tool_resilience(cache, settings.tool_retries)
     weather_agent = build_weather_agent(
-        model, fieldsat, [*specialist_guards, *prompt_tracing(settings, "agrivibe-weather", fieldsat.prompt(WEATHER_PROMPT))]
+        model, fieldsat, [*specialist_guards, *prompt_tracing(settings, "agrivibe-weather", fieldsat.prompt(WEATHER_PROMPT))],
+        next_to_tool,
     )
     farm_context_agent = build_farm_context_agent(
-        model, fieldsat, [*specialist_guards, *prompt_tracing(settings, "agrivibe-farm-context", fieldsat.prompt(FARM_PROMPT))]
+        model, fieldsat, [*specialist_guards, *prompt_tracing(settings, "agrivibe-farm-context", fieldsat.prompt(FARM_PROMPT))],
+        next_to_tool,
     )
     # A second FieldOracle, without a checkpointer: as a specialist it starts fresh on every call.
     # It searches the same way /ask does: vector search, then the cross-encoder.
@@ -144,9 +151,11 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, fields: list[Know
             settings,
             openai_moderation(settings.openai_api_key.get_secret_value(), settings.moderation_model)
             if settings.moderation else None,
-        ), *prompt_tracing(settings, "agrivibe-orchestrator", fieldsat.prompt(ORCHESTRATOR_PROMPT))],
+        ), *prompt_tracing(settings, "agrivibe-orchestrator", fieldsat.prompt(ORCHESTRATOR_PROMPT)),
+            *tool_resilience(cache, retries=0)],  # the orchestrator's own list_fields is cached too
         # Extension case 5: one short question, before any specialist runs, when a detail is missing.
         ask_first=AskFirst(ModelReader(model), fields or []) if settings.ask_first else None,
+        specialist_timeout_s=settings.specialist_timeout_s,
     )
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
     return ChatService(orchestrator, observability=get_observability(), tags=tags)
