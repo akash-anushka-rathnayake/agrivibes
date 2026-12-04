@@ -1,0 +1,15 @@
+# LOCAL FAILURE TESTING ONLY. Runs FieldSat on its demo fixtures, which add the verification fields
+# SL-PADDY-SLOW, SL-PADDY-SAT-FAIL, SL-PADDY-WEATHER-FAIL, SL-PADDY-POOR and SL-PADDY-INJECT.
+# The deployed system always runs FieldSat on live data: never use this file on the server.
+#
+#   docker compose -f compose.yaml -f compose.demo.yaml up -d --build
+#
+# Put SPECIALIST_TIMEOUT_S=8 in .env to reproduce the case 2 acceptance example on SL-PADDY-SLOW.
+
+services:
+  fieldsat:
+    command: ["fieldsat", "--demo", "--transport", "http", "--host", "0.0.0.0", "--port", "8001"]
+
+  backend:
+    environment:
+      LANGFUSE_ENVIRONMENT: development
