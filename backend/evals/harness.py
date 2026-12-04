@@ -17,6 +17,7 @@ from agrivibe.agents.advisory import build_advisory_agent
 from agrivibe.agents.farm_context import build_farm_context_agent
 from agrivibe.agents.fieldoracle import build_fieldoracle_agent
 from agrivibe.agents.orchestrator import build_orchestrator
+from agrivibe.agents.orchestrator.clarify import AskFirst, ModelReader
 from agrivibe.agents.weather import build_weather_agent
 from agrivibe.config import Settings
 from agrivibe.core.guardrails import (
@@ -26,6 +27,7 @@ from agrivibe.core.guardrails import (
     specialist_guardrails,
 )
 from agrivibe.core.llm import create_chat_model
+from agrivibe.core.mcp import registered_fields
 from agrivibe.service.chatting import ChatService
 from tests.fakes import FakeVectorStore, load_fake_fieldsat
 
@@ -75,6 +77,7 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
         checkpointer=InMemorySaver(),
         store=InMemoryStore(),
         guardrails=orchestrator_guardrails(settings, moderate),
+        ask_first=AskFirst(ModelReader(model), await registered_fields(fieldsat)) if settings.ask_first else None,
     )
     return ChatService(orchestrator)
 
