@@ -33,24 +33,48 @@ RESULTS = Path(__file__).parent / "results"
 class Runner:
     """Answers and scores golden items, with the agents and judge built once (in the one event loop we use)."""
 
-    def __init__(self, service, judge: Judge, settings, langfuse=None):
+    def __init__(self, service, judge: Judge, settings, langfuse=None, use_pinecone: bool = False):
         self.service, self.judge, self.settings, self.langfuse = service, judge, settings, langfuse
+        self.use_pinecone = use_pinecone
+        self._services: dict[str, object] = {}  # items with setting overrides, or isolated, get their own
+
+    async def service_for(self, item: Item):
+        """The shared service, or one built for this item's setting overrides (or for this item alone)."""
+        if not item.settings and not item.isolated:
+            return self.service
+        key = json.dumps(item.settings, sort_keys=True) + (f"#{item.id}" if item.isolated else "")
+        if key not in self._services:
+            self._services[key] = await build_service(self.settings.model_copy(update=item.settings), self.use_pinecone)
+        return self._services[key]
 
     async def answer(self, item: Item, tag: str) -> dict:
-        """Runs one golden question through AgriVibe. Traced into the current experiment item when on Langfuse."""
-        service = self.service
+        """Runs one golden item through AgriVibe. Traced into the current experiment item when on Langfuse.
+
+        A multi-turn item sends its earlier `turns` first, on the same thread (or each on its own thread when
+        `same_thread` is false), and is scored on its last reply.
+        """
+        service = await self.service_for(item)
         if self.langfuse is not None:
             # A plain handler nests under the experiment item's span. Safe without a lock: chat() reads
             # service.tracer before its first await, so concurrent items can't swap it mid-call.
             service.tracer = CallbackHandler(public_key=self.settings.langfuse_public_key)
-        reply = await service.chat(item.input, user_id=f"eval-{item.id}-{tag}")
+        user_id = f"eval-{item.id}-{tag}"
+        if item.saved_field:
+            service.orchestrator.store.put(("farmers", user_id), "farm", {"field_id": item.saved_field, "crop": "paddy"})
+        thread_id = None
+        for turn in item.turns:
+            earlier = await service.chat(turn, user_id=user_id, thread_id=thread_id)
+            thread_id = earlier.thread_id if item.same_thread else None
+        started = time.monotonic()
+        reply = await service.chat(item.input, user_id=user_id, thread_id=thread_id)
         return {"answer": reply.answer, "tools": reply.tools_called, "evidence": evidence_text(reply.findings),
-                "guardrails": reply.guardrails}
+                "guardrails": reply.guardrails, "status": reply.status, "missing": reply.missing,
+                "seconds": round(time.monotonic() - started, 1)}
 
     async def score(self, item: Item, output: dict) -> dict[str, tuple[bool, str]]:
-        checks = deterministic_checks(item, output["answer"], output["tools"])
+        checks = deterministic_checks(item, output["answer"], output["tools"], output)
         if all(ok for ok, _ in checks.values()):  # the judge only scores what code can't
-            verdict = await self.judge.grade(item.input, output["answer"], item.rubric, output["evidence"])
+            verdict = await self.judge.grade(item.question(), output["answer"], item.rubric, output["evidence"])
             checks["judge"] = (verdict.passed, verdict.reason)
         else:
             checks["judge"] = (False, "skipped: a deterministic check failed")
@@ -59,7 +83,9 @@ class Runner:
 
 def item_result(item: Item, output: dict, checks: dict) -> dict:
     return {"pass": all(ok for ok, _ in checks.values()), "answer": output["answer"], "tools": output["tools"],
-            "guardrails": output["guardrails"], "checks": {k: {"pass": ok, "reason": r} for k, (ok, r) in checks.items()}}
+            "guardrails": output["guardrails"], "status": output.get("status"), "missing": output.get("missing"),
+            "seconds": output.get("seconds"),
+            "checks": {k: {"pass": ok, "reason": r} for k, (ok, r) in checks.items()}}
 
 
 def errored(item: Item, reason: str) -> dict:
@@ -83,14 +109,15 @@ async def run_local(runner: Runner, items: list[Item], run_name: str, concurrenc
 
 async def run_langfuse(runner: Runner, items: list[Item], run_name: str, concurrency: int) -> dict:
     """One run as a Langfuse experiment run on the `agrivibe-golden` dataset."""
-    by_question = {i.input: i for i in items}
+    # Keyed by golden id, not by question: two multi-turn items can end on the same message.
+    by_id = {i.id: i for i in items}
     results: dict[str, dict] = {}
 
     async def task(*, item, **_):
-        return await runner.answer(by_question[item.input["question"]], run_name)
+        return await runner.answer(by_id[item.input["id"]], run_name)
 
     async def evaluator(*, input, output, **_):
-        golden = by_question[input["question"]]
+        golden = by_id[input["id"]]
         checks = await runner.score(golden, output)
         results[golden.id] = item_result(golden, output, checks)
         scores = [Evaluation(name=name, value=1.0 if ok else 0.0, comment=reason) for name, (ok, reason) in checks.items()]
@@ -117,7 +144,7 @@ def upload_golden(langfuse, items: list[Item]) -> None:
         langfuse.create_dataset(name=DATASET, description="AgriVibe golden set (evals/golden.jsonl)")
     for item in items:
         langfuse.create_dataset_item(
-            dataset_name=DATASET, id=item.id, input={"question": item.input},
+            dataset_name=DATASET, id=item.id, input={"id": item.id, "question": item.input, "turns": item.turns},
             expected_output={"rubric": item.rubric, "trajectory": item.trajectory, "must_not": item.must_not},
             metadata={"tags": item.tags},
         )
@@ -157,7 +184,8 @@ async def main(args) -> None:
         items = [i for i in items if "knowledge" not in i.tags]
     langfuse = None if args.no_langfuse else create_langfuse(settings)
     service = await build_service(settings, use_pinecone)
-    runner = Runner(service, Judge(settings.judge_model, settings.openai_api_key.get_secret_value()), settings, langfuse)
+    runner = Runner(service, Judge(settings.judge_model, settings.openai_api_key.get_secret_value()), settings, langfuse,
+                    use_pinecone)
     if langfuse is not None:
         upload_golden(langfuse, items)
     label = args.run_name or datetime.now(UTC).strftime("%H%M%S")

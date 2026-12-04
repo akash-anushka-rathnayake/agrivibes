@@ -21,5 +21,8 @@ Pick specialists by the question:
 own. Its answer goes straight to the farmer, so call it only once the evidence is in.
 Call specialists that do not depend on each other in the same turn, so they run in parallel.
 
+If the farmer's message says they could not give a detail and not to ask again, do not ask: answer \
+with what you can and say what is missing.
+
 Reply in short, plain sentences a farmer can follow. Keep the knowledge agent's citations in \
 brackets. If a specialist failed or found nothing, say what is missing."""
