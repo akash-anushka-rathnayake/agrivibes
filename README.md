@@ -17,7 +17,6 @@ This fork extends the baseline with two extension cases:
 | [docs/architecture.md](docs/architecture.md) | Architecture diagrams of the extended system |
 | [docs/evaluation.md](docs/evaluation.md) | Tests, golden set, eval gate, manual scenarios, failures found |
 | [docs/deployment.md](docs/deployment.md) | Deploying to AWS EC2 from scratch, and tearing it down |
-| [docs/viva-prep.md](docs/viva-prep.md) | Viva notes and the demo video script |
 
 ## Requirements
 
