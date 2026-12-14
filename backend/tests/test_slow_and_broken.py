@@ -614,6 +614,36 @@ def test_missing_lists_each_specialist_once_in_order():
     assert missing_specialists(events) == ["farm_context", "weather"]
 
 
+def test_a_specialist_that_failed_then_worked_in_the_same_turn_is_not_missing(client, vector_store):
+    """Found in a live run: FieldOracle's first call failed, the orchestrator asked again and got an answer,
+    but missing still named knowledge."""
+    class FailOnce(ScriptedChatModel):
+        failed: bool = False
+
+        async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+            if not self.failed:
+                self.failed = True
+                raise ValueError("StructuredOutputValidationError")
+            return self._generate(messages)
+
+    build(
+        vector_store,
+        timeout_s=5.0,
+        models={"knowledge": FailOnce(replies=[calls(("CitedAnswer", {"found": False, "sentences": []}))])},
+        orchestrator=[
+            calls(("ask_knowledge_agent", {"question": "When is the first top dressing due?"})),
+            calls(("ask_knowledge_agent", {"question": "First top dressing timing"})),
+            AIMessage(content="The documents do not cover this."),
+        ],
+    )
+
+    body = chat(client, "When is the first top dressing due?")
+
+    assert body["missing"] == []
+    assert "Missing information" not in body["answer"]
+    assert "specialist_failed" in body["guardrails"]  # the failure is still recorded and traced
+
+
 def test_the_note_is_skipped_when_the_answer_already_says_it():
     assert already_said("Spray later. The weather data is unavailable right now.", "weather")
     assert not already_said("Spray later. Rain is likely.", "weather")
