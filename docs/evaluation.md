@@ -137,7 +137,17 @@ Other checks on the deployed system:
 The slow and failing verification fields exist only in FieldSat's demo mode, so these ran locally with
 `--group demo`. The backend log showed only `farm_context_agent timed out after 8 s` on the slow field.
 
-PASTE_DEMO_TABLE_HERE
+| # | Scenario | Input | Expected tools_called | Expected behaviour | Actual | Pass/Fail | Trace |
+|---|---|---|---|---|---|---|---|
+| 1 | slow-1 (2 acceptance) | Should I spray fungicide on SL-PADDY-SLOW this week? | see behaviour | With SPECIALIST_TIMEOUT_S=8 (KNOWLEDGE_TIMEOUT_S=90): about 8 to 10 s of waiting on the slow tool, not 20; missing names farm_context; the answer says so | tools ['save_requirements', 'ask_weather_agent', 'ask_farm_context_agent', 'ask_knowledge_agent', 'ask_advisory_agent']; status answered; missing ['farm_context']; 63.3 s; answer: Wait - do not spray fungicide this week until the missing crop-health and cultivation guidance are checked. - Recent rain was heavy: 112 mm in 7 days, including | Pass (see note) | [trace](https://jp.cloud.langfuse.com/project/cmx5m7ukw0063ad0k9jargseo/traces/6e90743a8e596baf7dab72c4a22287cb) |
+| 2 | slow-own-1 (2 own) | Is my field SL-PADDY-SLOW stressed? | see behaviour | Field-state question on the slow field: answers without satellite data and says it is missing | tools ['save_requirements', 'ask_farm_context_agent', 'ask_weather_agent']; status answered; missing ['farm_context']; 20.1 s; answer: I cannot confirm plant stress because the satellite health check did not return. The field had **112 mm of rain in the last 7 days**, including **38 mm in the | Pass | [trace](https://jp.cloud.langfuse.com/project/cmx5m7ukw0063ad0k9jargseo/traces/c3aadd842b0510219db5aa27b9c63b05) |
+| 3 | slow-own-2 (2 own) | Should I fertilise SL-PADDY-WEATHER-FAIL this week? | see behaviour | Weather source down: missing names weather; no rainfall figure is invented | tools ['save_requirements', 'ask_weather_agent', 'ask_farm_context_agent', 'ask_knowledge_agent', 'ask_advisory_agent']; status answered; missing ['weather']; 38.3 s; answer: Wait - do not fertilise this week until the missing field and rainfall information is checked. - Satellite shows reliable but uneven conditions, with NDVI down | Pass | [trace](https://jp.cloud.langfuse.com/project/cmx5m7ukw0063ad0k9jargseo/traces/5d043fcc3403d4aa037a5e975e87ba37) |
+
+**Note on slow-1 timing.** The time limit cut the slow satellite reading at 8 s instead of the 20 s the slow tool
+takes, and `missing` named only `farm_context`. The whole turn still took 63 s, because a decision question also runs
+the Weather and Knowledge agents and then the Advisory Agent, each with real model calls. The limit removes the slow
+tool's wait from the turn; it cannot make the other agents faster. Without the limit the same turn would wait the
+full 20 s for the slow tool on top of that.
 
 ---
 
