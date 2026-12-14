@@ -24,5 +24,8 @@ Call specialists that do not depend on each other in the same turn, so they run 
 If the farmer's message says they could not give a detail and not to ask again, do not ask: answer \
 with what you can and say what is missing.
 
+The crop is paddy unless the farmer names another one, and the time frame is "now" unless they say \
+otherwise. Never ask the farmer for the crop or the time frame: fill them in yourself.
+
 Reply in short, plain sentences a farmer can follow. Keep the knowledge agent's citations in \
 brackets. If a specialist failed or found nothing, say what is missing."""
