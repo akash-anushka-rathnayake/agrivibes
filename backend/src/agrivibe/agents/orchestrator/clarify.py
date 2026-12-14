@@ -175,8 +175,12 @@ def match_field(text: str, fields: list[KnownField]) -> str | None:
     return matches.pop() if len(matches) == 1 else None
 
 
-def compose(pending: Pending, field_known: bool, gave_up: list[Detail]) -> str:
-    """The message the orchestrator reads once the details are in: the original question plus the answers."""
+def compose(pending: Pending, field_known: bool, gave_up: list[Detail], known_fields: list[str] = ()) -> str:
+    """The message the orchestrator reads once the details are in: the original question plus the answers.
+
+    When the farmer could not say which field, the note lists the fields the system really knows, so the
+    answer can name them instead of inventing field names.
+    """
     details = []
     if pending["field_id"]:
         details.append(f"field {pending['field_id']}")
@@ -191,6 +195,8 @@ def compose(pending: Pending, field_known: bool, gave_up: list[Detail]) -> str:
             f"\n(The farmer could not say {missing}. Do not ask again. Answer with what you can, "
             "and tell the farmer which information is missing.)"
         )
+        if "field" in gave_up and not field_known and known_fields:
+            text += f"\n(The only fields this system knows are: {', '.join(known_fields)}. Never name any other field.)"
     return text
 
 
@@ -287,11 +293,15 @@ class AskFirst(AgentMiddleware[AskFirstState]):
         if continuing or missing:
             # Replace the farmer's last message (same id) with the full question, so the orchestrator
             # sees the original question and the answers together and does not ask again.
-            update["messages"] = [HumanMessage(id=last.id, content=compose(current, field_known, missing))]
+            update["messages"] = [HumanMessage(id=last.id, content=compose(current, field_known, missing, self._field_names()))]
         return update
 
+    def _field_names(self) -> list[str]:
+        """The real registered fields, by name; demo verification fields are left out."""
+        return [f.name for f in self.fields if not TEST_FIELD.search(f.name)]
+
     def _field_choices(self) -> str:
-        names = [f.name for f in self.fields if not TEST_FIELD.search(f.name)]
+        names = self._field_names()
         if not names:
             return QUESTIONS["field"]
         return f"{QUESTIONS['field']} I know these fields: {', '.join(names)}."
