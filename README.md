@@ -91,7 +91,7 @@ AGRIVIBE_BACKEND_MODE=lesson2 uv run python app.py
 ## Tests
 
 ```bash
-cd backend && uv run pytest     # 133 tests, fakes only: no keys, no network
+cd backend && uv run pytest     # 134 tests, fakes only: no keys, no network
 cd frontend && uv run pytest    # 49 tests
 cd fieldsat && uv run pytest    # 55 tests
 uvx ruff check .                # lint, in each folder

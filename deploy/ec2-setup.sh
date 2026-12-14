@@ -8,7 +8,7 @@
 # It never writes your keys: you create .env yourself afterwards (docs/deployment.md, step 5).
 set -euo pipefail
 
-REPO="${1:?usage: bash ec2-setup.sh <your fork's git URL>}"
+REPO="${1:?usage: bash ec2-setup.sh <your fork git URL>}"
 
 echo "==> Docker Engine and the Compose plugin, from Docker's apt repository"
 sudo apt-get update -y

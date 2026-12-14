@@ -259,6 +259,9 @@ def test_never_more_than_two_questions_in_a_row(client, vector_store):
     assert third["status"] == "answered"  # a third question is never asked
     sent = [m for m in models["orchestrator"].received[0] if isinstance(m, HumanMessage)][-1].text
     assert "Do not ask again" in sent
+    # Found in a live run: the answer invented field names. The note now lists the real ones.
+    assert "The only fields this system knows are: Minneriya Paddy Fields" in sent
+    assert "verification" not in sent
 
 
 def test_the_question_count_resets_after_an_answer(client, vector_store):

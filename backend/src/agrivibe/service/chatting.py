@@ -117,7 +117,10 @@ class ChatService:
         answer = result["messages"][-1].text
         status = "needs_clarification" if result.get("status") == "needs_clarification" else "answered"
         findings = result.get("findings") or {}
-        missing = missing_specialists(events)
+        # A specialist that failed and was then asked again successfully in the same turn is not missing:
+        # its latest finding has data. (The Advisory Agent has no finding, so its failure always counts.)
+        missing = [name for name in missing_specialists(events)
+                   if (findings.get(name) or {}).get("status", "failed") != "ok"]
         unsaid = [name for name in missing if not already_said(answer, name)]
         if unsaid and status == "answered":  # the farmer is always told, even if the model forgot to say it
             answer = f"{answer}\n\n{missing_note(unsaid, findings)}"
