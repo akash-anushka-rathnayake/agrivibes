@@ -20,6 +20,7 @@ import settings
 from contracts import page
 from handlers import chat as chat_handlers
 from handlers import conversations
+from handlers import farmer as farmer_handlers
 from theme.theme import AVATAR, LAUNCH
 
 logging.basicConfig(format="%(levelname)s:     %(name)s: %(message)s")
@@ -52,6 +53,8 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
     thread_id = gr.Textbox(visible=False)
     turns = gr.State([])  # the open conversation's turns
     question = gr.State("")  # the question being answered, kept while the textbox is cleared
+    # This browser's farmer id, kept in localStorage, so each visitor has their own saved field.
+    farmer = gr.BrowserState("", storage_key="agrivibe-farmer-id")
 
     with gr.Sidebar(width=280, elem_classes="app-sidebar"):
         gr.Markdown("### AgriVibe")
@@ -65,7 +68,7 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
             "Lesson 2: chat history stays in this page until you reload. Backend memory is lost on task replacement.",
             visible=settings.BACKEND_MODE == "lesson2",
         )
-        gr.Markdown(page.farmer(settings.FARMER_NAME, settings.FARMER_ID), elem_classes="app-farmer")
+        who = gr.Markdown(page.farmer(settings.FARMER_NAME, settings.FARMER_ID), elem_classes="app-farmer")
 
     with gr.Column(scale=1, elem_classes="app-main"):  # the chat column, centred at a readable width
         top = gr.Markdown(page.header(None, None, None), elem_classes="app-header")
@@ -92,8 +95,8 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
     conversation = [chat, thread_id, turns, top, threads]
     answer_event = {
         "fn": chat_handlers.answer,
-        "inputs": [question, thread_id, turns],
-        "outputs": conversation,
+        "inputs": [question, thread_id, turns, farmer],
+        "outputs": [*conversation, farmer],
         "concurrency_limit": 10,  # Gradio's default is 1: a second tab would wait for the first one's answer
         "show_progress": "hidden",  # the pending thought in the chat already shows the progress
     }
@@ -104,6 +107,8 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
 
     # Opening the page settles the URL in place (a deleted thread drops out), adding no history.
     demo.load(conversations.on_load, outputs=[alert, *conversation], **quiet).then(None, thread_id, js=write_url("replaceState"))
+    # Each browser keeps its own farmer, made once and kept in localStorage.
+    demo.load(farmer_handlers.on_load, farmer, [farmer, who], queue=False, **quiet)
     # Every later change of conversation is a new history entry, so Back returns to it.
     thread_id.change(None, thread_id, js=write_url("pushState"))
     box.submit(chat_handlers.ask, [box, turns], [box, chat, question], queue=False).success(**answer_event)

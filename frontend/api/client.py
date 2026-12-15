@@ -49,11 +49,15 @@ class AgriVibeClient:
         except (httpx.HTTPError, ValueError):
             return False
 
-    def chat(self, message: str, thread_id: str | None = None) -> ChatReply:
-        """Sends one message to the orchestrator. None starts a new conversation."""
+    def chat(self, message: str, thread_id: str | None = None, user_id: str | None = None) -> ChatReply:
+        """Sends one message to the orchestrator. None starts a new conversation.
+
+        In Lesson 2 mode the backend needs a user id: `user_id` (this browser's farmer) if given,
+        else the configured demo farmer.
+        """
         body = {"message": message, "thread_id": thread_id}
         if self.lesson2_user_id is not None:
-            body["user_id"] = self.lesson2_user_id
+            body["user_id"] = user_id or self.lesson2_user_id
         return read(ChatReply, self._call("POST", "/chat", json=body))
 
     def feedback(self, trace_id: str, positive: bool) -> None:

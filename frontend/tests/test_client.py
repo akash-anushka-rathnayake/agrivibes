@@ -126,6 +126,35 @@ def test_lesson2_chat_supplies_demo_identity_and_keeps_the_thread():
     ]
 
 
+def test_lesson2_chat_sends_the_browsers_farmer_when_given():
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.read()))
+        return httpx.Response(200, json={**TURN, "thread_id": "lesson-thread"})
+
+    client = AgriVibeClient(
+        "http://agrivibe.test", transport=httpx.MockTransport(handler), lesson2_user_id="farmer-001",
+    )
+    client.chat("Is my field stressed?", user_id="farmer-0123456789ab")
+
+    assert bodies[0]["user_id"] == "farmer-0123456789ab"
+
+
+def test_full_stack_chat_never_sends_a_user_id():
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.read()))
+        return httpx.Response(200, json={**TURN, "thread_id": "thread-1"})
+
+    AgriVibeClient("http://agrivibe.test", transport=httpx.MockTransport(handler)).chat(
+        "Is my field stressed?", user_id="farmer-0123456789ab",
+    )
+
+    assert "user_id" not in bodies[0]
+
+
 def test_lesson2_does_not_call_missing_saved_conversation_routes():
     def handler(request):
         pytest.fail(f"Unsupported request: {request.method} {request.url.path}")

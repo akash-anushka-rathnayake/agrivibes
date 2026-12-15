@@ -19,7 +19,7 @@ timing tests).
 | Suite | Before (baseline) | After | New tests |
 |---|---:|---:|---|
 | backend | 52 | 140 | `test_ask_first.py` (32), `test_slow_and_broken.py` (46), `test_golden.py` (10) |
-| frontend | 45 | 49 | 4 in `test_messages.py` |
+| frontend | 45 | 60 | 4 in `test_messages.py`; 11 for one farmer per browser (`test_handlers.py`, `test_client.py`) |
 | fieldsat | 55 | 55 | unchanged |
 
 Lint (`uvx ruff check`) passes in every folder.
@@ -195,3 +195,4 @@ Found while recording the demo video on the deployed system:
 | # | Failure | How it showed | What changed |
 |---|---|---|---|
 | 18 | With FieldSat's container stopped (`docker compose stop fieldsat`), "Should I spray fungicide on SL-PADDY-MINNERIYA this week?" failed with HTTP 500 instead of answering with `missing`. The specialists' FieldSat calls were protected, but the orchestrator calls one FieldSat tool itself (`list_fields`), and LangGraph's tool node re-raises its errors. Also, the MCP client reports a refused connection as a plain `RuntimeError` ("Client failed to connect"), so `ToolRetry` did not see it as temporary. | the chat showed "No answer this time (HTTP 500)"; backend log `RuntimeError: Client failed to connect: [Errno -3] Temporary failure in name resolution` in the orchestrator's tool node | `ToolFailureReply` turns an exception from the orchestrator's `list_fields` into an error reply (recorded as `tool_error`), with one retry. `ToolRetry` now also reads the error message, so a dropped MCP connection is retried once. A new end-to-end test stops every FieldSat tool with the exact error from the server: HTTP 200, `missing` names weather and farm context, and the answer says so. It fails without the fix. |
+| 19 | On the deployed site, every visitor was the same farmer: the starter frontend sends one fixed demo id. After someone answered "Minneriya" on one laptop, "Should I spray?" on a different laptop skipped the field question and asked only for the problem. Ask First worked as designed, but the saved field belonged to everyone. | testing the live site from a second laptop | Each browser now makes its own random farmer id once and keeps it in localStorage; the frontend sends it as `user_id`. Checked with tests, and in two real browsers against a stub backend: different ids per browser, the same id after a reload. |
