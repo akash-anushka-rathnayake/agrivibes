@@ -9,6 +9,8 @@ Three pieces, each in the place it acts:
 | `ToolResultCache`   | around each FieldSat call, inside the  | serves a repeated read-only call from memory for           |
 |                     | field pin (so the key has the real ID) | TOOL_CACHE_TTL_S; failed calls are never stored            |
 | `ToolRetry`         | inside the cache, next to the tool     | retries once when an error looks temporary                 |
+| `ToolFailureReply`  | around the orchestrator's list_fields  | turns a FieldSat call that raised into an error reply, so  |
+|                     |                                        | a stopped FieldSat never crashes the chat turn (HTTP 500)  |
 
 The cache is shared by every specialist and every farmer: FieldSat's readings depend on the field and the
 arguments, not on who asks. It lives in process memory, like the baseline's checkpointer, so it is empty
@@ -69,6 +71,12 @@ async def run_with_timeout[T](name: str, seconds: float | None, run: Awaitable[T
         return await asyncio.wait_for(run, timeout=seconds)
     except TimeoutError as error:
         raise SpecialistTimeout(name, seconds) from error
+
+
+def is_temporary(error: BaseException) -> bool:
+    """True for errors worth one more try. The MCP client wraps a refused or unresolvable connection in a plain
+    RuntimeError ("Client failed to connect: ..."), so the message is checked as well as the type."""
+    return isinstance(error, TEMPORARY_EXCEPTIONS) or bool(TEMPORARY.search(str(error)))
 
 
 def is_read_only(tool: Any, name: str) -> bool:
@@ -175,21 +183,25 @@ class ToolRetry(AgentMiddleware):
     Args:
         retries: Extra attempts after the first. 0 turns retrying off.
         delay_s: Wait before each retry.
+        tool_names: Only these tools are retried. None: every tool.
     """
 
-    def __init__(self, retries: int = 1, delay_s: float = 0.5):
+    def __init__(self, retries: int = 1, delay_s: float = 0.5, tool_names: set[str] | None = None):
         super().__init__()
         self.retries = retries
         self.delay_s = delay_s
+        self.tool_names = frozenset(tool_names) if tool_names is not None else None  # None: every tool
 
     async def awrap_tool_call(self, request, handler):
         name = request.tool_call["name"]
+        if self.tool_names is not None and name not in self.tool_names:
+            return await handler(request)
         for attempt in range(self.retries + 1):
             last_try = attempt == self.retries
             try:
                 result = await handler(request)
-            except TEMPORARY_EXCEPTIONS as error:
-                if last_try:
+            except Exception as error:
+                if not is_temporary(error) or last_try:
                     raise
                 record("tool_retry", f"{name}: {type(error).__name__}: {error}"[:200])
             else:
@@ -202,6 +214,39 @@ class ToolRetry(AgentMiddleware):
         raise AssertionError("unreachable")  # pragma: no cover
 
 
+class ToolFailureReply(AgentMiddleware):
+    """Turns an exception from one of these tools into an error reply the model can read.
+
+    The specialists already survive a failed FieldSat call: their tool in tools.py catches it. The orchestrator
+    calls one FieldSat tool itself (list_fields), and LangGraph's tool node re-raises such errors, so without
+    this a stopped FieldSat failed the whole turn with HTTP 500 (found in a live demo run).
+
+    Args:
+        tool_names: The tools to protect. Others are left alone.
+    """
+
+    def __init__(self, tool_names: frozenset[str] | set[str]):
+        super().__init__()
+        self.tool_names = frozenset(tool_names)
+
+    async def awrap_tool_call(self, request, handler):
+        name = request.tool_call["name"]
+        if name not in self.tool_names:
+            return await handler(request)
+        try:
+            return await handler(request)
+        except Exception as error:  # noqa: BLE001 - reported to the model and the trace, not raised
+            detail = f"{type(error).__name__}: {error}"[:200]
+            record("tool_error", f"{name}: {detail}")
+            logger.warning("%s failed: %s", name, detail)
+            return ToolMessage(
+                content=f"Error: the FieldSat server could not be reached ({detail}). Its data is unavailable.",
+                tool_call_id=request.tool_call["id"],
+                name=name,
+                status="error",
+            )
+
+
 def tool_resilience(cache: ToolResultCache | None, retries: int, delay_s: float = 0.5) -> list[AgentMiddleware]:
     """The middleware next to each FieldSat call, outermost first: the cache, then the retry."""
     middleware: list[AgentMiddleware] = []
@@ -209,4 +254,13 @@ def tool_resilience(cache: ToolResultCache | None, retries: int, delay_s: float 
         middleware.append(cache)
     if retries > 0:
         middleware.append(ToolRetry(retries, delay_s))
+    return middleware
+
+
+def orchestrator_tool_resilience(retries: int, delay_s: float = 0.5) -> list[AgentMiddleware]:
+    """The middleware around the orchestrator's own FieldSat call (list_fields): an error reply instead of a
+    crash, outermost, then one retry. The specialists' tools are not touched: they handle their own failures."""
+    middleware: list[AgentMiddleware] = [ToolFailureReply({"list_fields"})]
+    if retries > 0:
+        middleware.append(ToolRetry(retries, delay_s, tool_names={"list_fields"}))
     return middleware

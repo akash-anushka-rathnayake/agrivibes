@@ -7,6 +7,7 @@ from agrivibe.agents.orchestrator.memory import AgriVibeState, FarmerContext, re
 from agrivibe.agents.orchestrator.prompts import SYSTEM_PROMPT
 from agrivibe.agents.orchestrator.tools import make_specialist_tools, save_requirements
 from agrivibe.core.mcp import FieldSat, pick_tools
+from agrivibe.core.resilience import ToolFailureReply
 
 
 def build_orchestrator(
@@ -22,6 +23,7 @@ def build_orchestrator(
     ask_first=None,
     specialist_timeout_s: float | None = None,
     knowledge_timeout_s: float | None = None,
+    tool_middleware=None,
 ):
     """Builds the orchestrator: the one agent the farmer talks to.
 
@@ -46,6 +48,8 @@ def build_orchestrator(
             takes longer is reported as timed out and the orchestrator answers without it. None: no limit.
         knowledge_timeout_s: KNOWLEDGE_TIMEOUT_S, optional: the Knowledge Agent's own limit. None: the same as
             specialist_timeout_s.
+        tool_middleware: Middleware around the orchestrator's own FieldSat call (list_fields), innermost.
+            None: just ToolFailureReply, so a stopped FieldSat gives an error reply instead of HTTP 500.
 
     Returns:
         A compiled agent graph. Run it with `ainvoke`, a `thread_id` and a `FarmerContext`.
@@ -62,7 +66,10 @@ def build_orchestrator(
         model,
         tools=tools,
         system_prompt=fieldsat.prompt(SYSTEM_PROMPT),
-        middleware=[*guardrails, *([ask_first] if ask_first is not None else []), remember_the_farm],
+        middleware=[
+            *guardrails, *([ask_first] if ask_first is not None else []), remember_the_farm,
+            *(tool_middleware if tool_middleware is not None else [ToolFailureReply({"list_fields"})]),
+        ],
         state_schema=AgriVibeState,
         context_schema=FarmerContext,
         checkpointer=checkpointer,

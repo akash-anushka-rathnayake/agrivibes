@@ -33,7 +33,7 @@ from agrivibe.core.guardrails import (
 from agrivibe.core.llm import create_chat_model
 from agrivibe.core.mcp import FieldSat
 from agrivibe.core.reranker import Reranker
-from agrivibe.core.resilience import ToolResultCache, tool_resilience
+from agrivibe.core.resilience import ToolResultCache, orchestrator_tool_resilience, tool_resilience
 from agrivibe.core.tracing import Observability, create_observability, create_tracer, prompt_tracing
 from agrivibe.db.vectorstore import create_vector_store
 from agrivibe.service.answering import AnswerService
@@ -156,6 +156,7 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, fields: list[Know
         ask_first=AskFirst(ModelReader(model), fields or []) if settings.ask_first else None,
         specialist_timeout_s=settings.specialist_timeout_s,
         knowledge_timeout_s=settings.knowledge_timeout_s,
+        tool_middleware=orchestrator_tool_resilience(settings.tool_retries),
     )
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
     return ChatService(orchestrator, observability=get_observability(), tags=tags)

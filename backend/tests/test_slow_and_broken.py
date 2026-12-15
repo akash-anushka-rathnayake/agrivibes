@@ -24,7 +24,15 @@ from agrivibe.agents.orchestrator import build_orchestrator
 from agrivibe.agents.weather import build_weather_agent
 from agrivibe.config import Settings
 from agrivibe.core.guardrails import specialist_guardrails
-from agrivibe.core.resilience import ToolResultCache, ToolRetry, cache_key, succeeded, tool_resilience
+from agrivibe.core.resilience import (
+    ToolFailureReply,
+    ToolResultCache,
+    ToolRetry,
+    cache_key,
+    orchestrator_tool_resilience,
+    succeeded,
+    tool_resilience,
+)
 from agrivibe.dependencies import get_chat_service
 from agrivibe.main import app
 from agrivibe.service.chatting import ChatService, already_said, missing_note, missing_specialists
@@ -78,6 +86,7 @@ def build(vector_store, *, timeout_s=None, ttl_s=600.0, retries=1, slow_seconds=
         store=InMemoryStore(),
         specialist_timeout_s=timeout_s,
         knowledge_timeout_s=knowledge_timeout_s,
+        tool_middleware=orchestrator_tool_resilience(retries, delay_s=0),
     )
     service = ChatService(agent)
     app.dependency_overrides[get_chat_service] = lambda: service
@@ -210,6 +219,94 @@ def test_fieldsat_stopped_mid_question_does_not_crash(client, vector_store):
     assert body["findings"]["farm_context"]["data"]["trend"] == "significant_decline"  # the rest still works
     assert len(attempts) == 2  # a dropped connection looks temporary: tried once more, then given up
     assert "the rain and forecast for the field (Weather Agent) was unavailable" in body["answer"]
+
+
+# What the MCP client raises when FieldSat's container is stopped (seen on the live server).
+FIELDSAT_STOPPED = "Client failed to connect: [Errno -3] Temporary failure in name resolution"
+
+
+def test_fieldsat_stopped_does_not_crash_the_orchestrators_own_call(client, vector_store):
+    """Found in a live demo run: with FieldSat stopped, the orchestrator's own list_fields call raised and the
+    turn failed with HTTP 500. Now it is an error reply, the specialists report their failures, and the farmer
+    gets an answer that names what is missing."""
+    replies = decision_replies(MINNERIYA)
+    replies["orchestrator"] = [calls(("list_fields", {})), *replies["orchestrator"]]
+    _, _, _, fieldsat = build(vector_store, timeout_s=5.0, retries=1, **replies)
+    attempts = []
+
+    async def stopped(*args, **kwargs):
+        attempts.append(1)
+        raise RuntimeError(FIELDSAT_STOPPED)
+
+    for tool in fieldsat.tools:  # every FieldSat tool, as when the container is stopped
+        tool.coroutine = stopped
+
+    body = chat(client, f"Should I spray fungicide on {MINNERIYA} this week?")
+
+    assert sorted(body["missing"]) == ["farm_context", "weather"]
+    assert body["findings"]["weather"]["data"] == {}
+    assert body["findings"]["farm_context"]["data"] == {}
+    assert len(attempts) == 6  # list_fields, satellite and weather: each tried, then retried once
+    assert "tool_error" in body["guardrails"]
+    assert "was unavailable" in body["answer"]
+
+
+def test_a_stopped_fieldsat_error_is_retried():
+    """The MCP client wraps the dropped connection in a RuntimeError, so the message decides, not the type."""
+    attempts = []
+
+    async def handler(request):
+        attempts.append(1)
+        raise RuntimeError(FIELDSAT_STOPPED)
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(ToolRetry(retries=1, delay_s=0).awrap_tool_call(Request(), handler))
+    assert len(attempts) == 2
+
+
+def test_a_programming_error_is_not_retried():
+    attempts = []
+
+    async def handler(request):
+        attempts.append(1)
+        raise ValueError("bad argument")
+
+    with pytest.raises(ValueError):
+        asyncio.run(ToolRetry(retries=1, delay_s=0).awrap_tool_call(Request(), handler))
+    assert len(attempts) == 1
+
+
+def test_retry_can_be_limited_to_some_tools():
+    attempts = []
+
+    async def handler(request):
+        attempts.append(1)
+        raise RuntimeError(FIELDSAT_STOPPED)
+
+    retry = ToolRetry(retries=1, delay_s=0, tool_names={"list_fields"})
+    with pytest.raises(RuntimeError):
+        asyncio.run(retry.awrap_tool_call(Request("ask_weather_agent"), handler))
+    assert len(attempts) == 1
+
+
+def test_failure_reply_turns_an_exception_into_an_error_message():
+    async def handler(request):
+        raise RuntimeError(FIELDSAT_STOPPED)
+
+    reply = asyncio.run(ToolFailureReply({"list_fields"}).awrap_tool_call(Request("list_fields", {}), handler))
+
+    assert isinstance(reply, ToolMessage)
+    assert reply.status == "error"
+    assert reply.tool_call_id == "call-1"
+    assert "could not be reached" in reply.text
+
+
+def test_failure_reply_leaves_other_tools_alone():
+    async def handler(request):
+        raise ValueError("not mine")
+
+    with pytest.raises(ValueError):
+        asyncio.run(ToolFailureReply({"list_fields"}).awrap_tool_call(Request("save_requirements", {}), handler))
 
 
 def test_a_timed_out_knowledge_agent_is_named_in_missing(client, vector_store):
