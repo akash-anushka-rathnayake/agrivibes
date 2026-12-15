@@ -15,15 +15,18 @@ from api.client import BackendUnavailable, ConversationNotFound
 from api.models import Turn
 from contracts import messages
 from handlers.conversations import header_for, thread_list
+from handlers.farmer import farmer_id_for
 
 # One JSON line per chat turn, so a turn can be found and read in the terminal.
 logger = logging.getLogger("agrivibe.ui")
 logger.setLevel(logging.INFO)
 
 
-def log_turn(**fields) -> None:
+def log_turn(farmer_id: str | None = None, **fields) -> None:
     """Writes one chat turn to the log as a single JSON line."""
-    logger.info(json.dumps({"event": "chat_turn", "farmer_id": settings.FARMER_ID, **fields}))
+    if settings.BACKEND_MODE != "lesson2":
+        farmer_id = None  # the full-stack backend knows its farmer from its own settings
+    logger.info(json.dumps({"event": "chat_turn", "farmer_id": farmer_id or settings.FARMER_ID, **fields}))
 
 
 def ask(text: str, turns: list[Turn]):
@@ -39,19 +42,25 @@ def suggest(turns: list[Turn], event: gr.SelectData):
     return ask(event.value["text"], turns)
 
 
-def answer(question: str, thread_id: str | None, turns: list[Turn]):
-    """Sends the question to POST /chat and fills the chat, the header and the sidebar."""
+def answer(question: str, thread_id: str | None, turns: list[Turn], farmer: str | None = None):
+    """Sends the question to POST /chat and fills the chat, the header and the sidebar.
+
+    `farmer` is this browser's farmer id (handlers/farmer.py). It is returned last, so a browser
+    whose id was not ready yet keeps the one used here.
+    """
     thread_id = thread_id or None  # the hidden textbox holds "" for a new conversation
+    farmer = farmer_id_for(farmer)
     try:
-        reply = client.agrivibe.chat(question, thread_id)
+        reply = client.agrivibe.chat(question, thread_id, user_id=farmer)
     except ConversationNotFound as error:
-        log_turn(thread_id=thread_id, status="not_found")
-        return messages.chat_messages([], failed=(question, str(error))), None, [], header_for([]), thread_list(None)
+        log_turn(farmer, thread_id=thread_id, status="not_found")
+        return messages.chat_messages([], failed=(question, str(error))), None, [], header_for([]), thread_list(None), farmer
     except BackendUnavailable as error:
-        log_turn(thread_id=thread_id, status="error", error=repr(error.__cause__))
-        return messages.chat_messages(turns, failed=(question, str(error))), thread_id, turns, gr.skip(), gr.skip()
+        log_turn(farmer, thread_id=thread_id, status="error", error=repr(error.__cause__))
+        return messages.chat_messages(turns, failed=(question, str(error))), thread_id, turns, gr.skip(), gr.skip(), farmer
 
     log_turn(
+        farmer,
         thread_id=reply.thread_id,
         status="ok",
         seconds=reply.seconds,
@@ -62,7 +71,9 @@ def answer(question: str, thread_id: str | None, turns: list[Turn]):
         missing=reply.missing,
     )
     turns = turns + [reply]
-    return messages.chat_messages(turns), reply.thread_id, turns, header_for(turns), thread_list(reply.thread_id)
+    return (
+        messages.chat_messages(turns), reply.thread_id, turns, header_for(turns), thread_list(reply.thread_id), farmer
+    )
 
 
 def feedback(turns: list[Turn], event: gr.LikeData) -> None:
@@ -74,5 +85,5 @@ def feedback(turns: list[Turn], event: gr.LikeData) -> None:
         client.agrivibe.feedback(turns[n].trace_id, positive=bool(event.liked))
     except BackendUnavailable as error:
         raise gr.Error(str(error), duration=4) from error
-    log_turn(thread_id=None, status="feedback", trace_id=turns[n].trace_id, positive=bool(event.liked))
+    log_turn(None, thread_id=None, status="feedback", trace_id=turns[n].trace_id, positive=bool(event.liked))
     gr.Info("Thanks, your feedback was recorded.", duration=2)

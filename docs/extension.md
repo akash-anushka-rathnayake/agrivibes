@@ -107,6 +107,13 @@ backend restarts, and a reply after a restart is treated as a new question. The 
 (Postgres, as in case 4), is the case's stretch item and was left out to keep the deployment to the baseline's three
 services.
 
+**One farmer per browser.** Ask First skips the field question when the farmer's field is already saved. The starter
+frontend sent one fixed demo id (`farmer-001`) for every visitor, so on the deployed site a field named on one laptop
+was "already known" on every other one, including an examiner's. The frontend now makes a random farmer id once per
+browser and keeps it in the browser's storage (`gr.BrowserState`, `frontend/handlers/farmer.py`), so each visitor has
+their own saved field, and a reload keeps it. It is still not a login: clearing the browser's data, or another
+browser, starts a new farmer. A real app would take the id from a login.
+
 ---
 
 ## Case 2: Slow and Broken Tools

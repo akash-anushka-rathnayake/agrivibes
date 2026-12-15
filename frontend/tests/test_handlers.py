@@ -9,6 +9,7 @@ from api.client import BackendUnavailable, ConversationNotFound
 from api.models import ChatReply, Finding, Source, Thread, ThreadSummary, Turn
 from contracts import messages
 from handlers import chat, conversations
+from handlers import farmer as farmer_handlers
 
 UPDATED = "2026-11-01T10:00:24Z"
 
@@ -18,12 +19,14 @@ class FakeClient:
 
     def __init__(self, reply=None, error=None, threads=(), thread=None):
         self.reply, self.error, self.threads, self.thread, self.calls = reply, error, list(threads), thread, []
+        self.user_ids = []
 
     def is_up(self):
         return self.error is None
 
-    def chat(self, message, thread_id=None):
+    def chat(self, message, thread_id=None, user_id=None):
         self.calls.append(("chat", message, thread_id))
+        self.user_ids.append(user_id)
         if self.error:
             raise self.error
         return self.reply
@@ -107,7 +110,7 @@ def test_a_suggestion_is_asked_as_if_typed():
 def test_answer_fills_the_chat_the_header_and_the_sidebar(fake, caplog):
     client = fake(reply=REPLY, threads=[SUMMARY])
 
-    messages, thread_id, turns, header, threads = chat.answer("Should I spray?", None, [])
+    messages, thread_id, turns, header, threads, _ = chat.answer("Should I spray?", None, [])
 
     assert client.calls == [("chat", "Should I spray?", None)]  # no farmer id is ever sent
     assert thread_id == "thread-1" and turns == [REPLY]
@@ -208,7 +211,7 @@ def test_lesson2_answer_keeps_the_active_chat_without_a_saved_thread_list(fake, 
     monkeypatch.setattr(conversations.settings, "BACKEND_MODE", "lesson2")
     fake(reply=REPLY)
 
-    messages, thread_id, turns, _, threads = chat.answer("Should I spray?", None, [])
+    messages, thread_id, turns, _, threads, _ = chat.answer("Should I spray?", None, [])
 
     assert messages and thread_id == "thread-1" and turns == [REPLY]
     assert threads.visible is False and threads.value is None
@@ -241,3 +244,71 @@ def test_feedback_on_a_thought_or_an_untraced_reply_sends_nothing(fake):
     chat.feedback(turns, like(0))
 
     assert fake_client.calls == []
+
+
+# One farmer per browser
+
+
+def test_a_new_browser_gets_its_own_farmer_id():
+    first, second = farmer_handlers.farmer_id_for(""), farmer_handlers.farmer_id_for(None)
+
+    assert first != second
+    assert farmer_handlers.FARMER_ID.fullmatch(first) and farmer_handlers.FARMER_ID.fullmatch(second)
+
+
+def test_a_browser_keeps_its_farmer_id():
+    assert farmer_handlers.farmer_id_for("farmer-0123456789ab") == "farmer-0123456789ab"
+
+
+def test_a_tampered_farmer_id_is_replaced():
+    for saved in ("farmer-001", "x" * 200, "farmer-0123456789ab; drop", "<script>"):
+        assert farmer_handlers.farmer_id_for(saved) != saved
+
+
+def test_lesson2_sends_this_browsers_farmer_and_keeps_it(fake, monkeypatch, caplog):
+    monkeypatch.setattr(chat.settings, "BACKEND_MODE", "lesson2")
+    client = fake(reply=REPLY)
+
+    *_, kept = chat.answer("Should I spray?", None, [], "farmer-0123456789ab")
+
+    assert client.user_ids == ["farmer-0123456789ab"]
+    assert kept == "farmer-0123456789ab"
+    assert '"farmer_id": "farmer-0123456789ab"' in caplog.text
+
+
+def test_an_answer_before_the_id_was_ready_makes_one_and_returns_it(fake, monkeypatch):
+    monkeypatch.setattr(chat.settings, "BACKEND_MODE", "lesson2")
+    client = fake(reply=REPLY)
+
+    *_, made = chat.answer("Should I spray?", None, [], "")
+
+    assert farmer_handlers.FARMER_ID.fullmatch(made) and client.user_ids == [made]
+
+
+def test_the_id_is_kept_when_the_backend_fails(fake, monkeypatch):
+    monkeypatch.setattr(chat.settings, "BACKEND_MODE", "lesson2")
+    fake(error=BackendUnavailable("AgriVibe took too long to answer."))
+
+    *_, kept = chat.answer("Should I spray?", None, [], "farmer-0123456789ab")
+
+    assert kept == "farmer-0123456789ab"
+
+
+def test_the_sidebar_shows_this_browsers_farmer_in_lesson2(monkeypatch):
+    monkeypatch.setattr(farmer_handlers.settings, "BACKEND_MODE", "lesson2")
+
+    farmer_id, sidebar = farmer_handlers.on_load("farmer-0123456789ab")
+
+    assert farmer_id == "farmer-0123456789ab" and "farmer-0123456789ab" in sidebar
+
+
+def test_the_full_stack_sidebar_keeps_its_configured_farmer(monkeypatch):
+    monkeypatch.setattr(farmer_handlers.settings, "BACKEND_MODE", "fullstack")
+
+    _, sidebar = farmer_handlers.on_load("farmer-0123456789ab")
+
+    assert farmer_handlers.settings.FARMER_ID in sidebar
+
+
+def test_the_page_keeps_the_farmer_in_the_browser():
+    assert isinstance(app.farmer, gr.BrowserState)
