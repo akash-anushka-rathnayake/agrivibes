@@ -1,5 +1,7 @@
 # AgriVibe
 
+**Demo video:** [Watch the demo](https://drive.google.com/file/d/1ZB9EAxMYjzw8kbyYQKeqwoH4EwavUf1q/view?usp=sharing) · **Live system:** http://13.204.53.99/
+
 A multi-agent advisory assistant for paddy farmers in Sri Lanka. A Gradio frontend talks to a FastAPI backend, where
 an orchestrator consults four specialist agents (Weather, Farm Context, Agri Knowledge, Advisory). The specialists
 read field evidence from the FieldSat MCP server and agricultural documents from Pinecone.
